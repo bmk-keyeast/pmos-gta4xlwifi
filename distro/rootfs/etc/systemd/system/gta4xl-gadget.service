@@ -5,4 +5,4 @@ After=sys-kernel-config.mount
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/gta4xl-gadget
+ExecStart=/usr/local/bin/gta4xl-gadget

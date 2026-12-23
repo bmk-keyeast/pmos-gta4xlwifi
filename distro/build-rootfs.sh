@@ -77,9 +77,8 @@ arch)
 esac
 
 tar -xf "$modules" -C "$R" --keep-directory-symlink
-# Fedora has /usr/local/sbin as a link to bin.
-cp -r --keep-directory-symlink "$here/rootfs/." "$R/"
-chmod 755 "$R"/usr/local/sbin/gta4xl-*
+cp -r "$here/rootfs/." "$R/"
+chmod 755 "$R"/usr/local/bin/gta4xl-*
 install -m 755 "$here/setup-root.sh" "$R/setup-root.sh"
 chroot "$R" /setup-root.sh "$distro"
 rm "$R/setup-root.sh"

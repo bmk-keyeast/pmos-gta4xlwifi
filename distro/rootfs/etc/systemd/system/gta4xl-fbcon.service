@@ -7,7 +7,7 @@ ConditionPathExists=/dev/dri/card0
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/sbin/gta4xl-fbcon
+ExecStart=/usr/local/bin/gta4xl-fbcon
 
 [Install]
 WantedBy=graphical.target
