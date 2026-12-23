@@ -84,7 +84,7 @@ jobs:
           sudo bash distro/test-rootfs.sh out/*.img
       - name: Compress
         run: |
-          sudo chown -R "$USER" out && cd out
+          sudo chown -R "$USER:" out && cd out
           xz -T0 -3 *.img
           sha256sum * | tee SHA256SUMS
           ls -l
