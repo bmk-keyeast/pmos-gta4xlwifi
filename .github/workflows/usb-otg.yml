@@ -18,7 +18,7 @@ jobs:
         run: |
           P=otg/0300-gta4xl-usb-otg.patch
           sed 's/otg->failed ? -EIO : //' $P > a.patch
-          sed '/^+static int gta4xl_otg_start/,/^+}/s/gta4xl_otg_stop(otg)/otg->host = false/' $P > b.patch
+          sed '/^+static int gta4xl_otg_start/,/^+}/s/gta4xl_otg_stop(otg);/usb_role_switch_set_role(otg->role, USB_ROLE_DEVICE); otg->host = false;/' $P > b.patch
           for p in a b; do
             if cmp -s $p.patch $P || sh otg/test-failures.sh $p.patch; then exit 1; fi
           done
