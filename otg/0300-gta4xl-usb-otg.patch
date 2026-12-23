@@ -281,12 +281,12 @@ index 0000000..7639a98
 +	ret = usb_role_switch_set_role(otg->role, USB_ROLE_HOST);
 +	if (ret)
 +		return ret;
++	otg->host = true;	/* so that a failed start is cleaned up too */
 +	ret = gta4xl_sm5713_source(otg->power, true);
 +	if (ret) {
-+		usb_role_switch_set_role(otg->role, USB_ROLE_DEVICE);
++		gta4xl_otg_stop(otg);
 +		return ret;
 +	}
-+	otg->host = true;
 +	dev_info(&otg->client->dev, "USB host mode, sourcing VBUS\n");
 +	return 0;
 +}
@@ -307,7 +307,7 @@ index 0000000..7639a98
 +		gta4xl_otg_stop(otg);
 +		otg->failed = false;
 +	} else if (otg->host) {
-+		ret = gta4xl_sm5713_source_check(otg->power);
++		ret = otg->failed ? -EIO : gta4xl_sm5713_source_check(otg->power);
 +		if (ret)
 +			gta4xl_otg_stop(otg);
 +	} else if (!otg->failed) {

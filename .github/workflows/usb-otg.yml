@@ -6,6 +6,22 @@ on:
 permissions:
   contents: read
 jobs:
+  failures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Fail I2C and short VBUS at random, and see 5 V go off
+        run: sh otg/test-failures.sh otg/0300-gta4xl-usb-otg.patch
+      - name: The test notices both bugs it was written for
+        run: |
+          P=otg/0300-gta4xl-usb-otg.patch
+          sed 's/otg->failed ? -EIO : //' $P > a.patch
+          sed '/^+static int gta4xl_otg_start/,/^+}/s/gta4xl_otg_stop(otg)/otg->host = false/' $P > b.patch
+          for p in a b; do
+            if cmp -s $p.patch $P || sh otg/test-failures.sh $p.patch; then exit 1; fi
+          done
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
