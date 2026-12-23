@@ -2,7 +2,7 @@ name: distro
 on:
   push:
     branches: [usb-otg]
-    paths: ['distro/**', '.github/workflows/distro.yml']
+    paths: ['distro/**', '!distro/README.md', '.github/workflows/distro.yml']
 permissions:
   contents: read
 jobs:

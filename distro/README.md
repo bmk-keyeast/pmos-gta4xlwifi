@@ -55,7 +55,8 @@ vendor 파티션에서 복사한다. SD 카드를 꽂은 채 LineageOS recovery�
 adb push install-firmware.sh /tmp/
 adb shell sh /tmp/install-firmware.sh
 ```
-`Firmware installed`가 나와야 한다. 건너뛰어도 부팅은 되고 Wi-Fi와 블루투스만 안 된다.
+`Firmware installed`가 나와야 한다. `mx140.bin not found`가 나오면 recovery의
+Advanced 메뉴에서 시스템을 마운트한 뒤 다시 해본다(🟡 추정). 건너뛰어도 부팅은 되고 Wi-Fi와 블루투스만 안 된다.
 펌웨어와 기기 주소(EFS)는 읽기만 한다.
 
 ### 3. boot 플래시
