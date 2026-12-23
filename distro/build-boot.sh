@@ -20,9 +20,7 @@ git -C "$port/downstream" sparse-checkout set --no-cone /drivers/misc/samsung/sc
 git -C "$port/downstream" remote add origin "$KERNEL"
 git -C "$port/downstream" fetch -q --depth 1 --filter=blob:none origin "$KERNEL_COMMIT"
 git -C "$port/downstream" checkout -q --detach "$KERNEL_COMMIT"
-cp -r "$port/downstream/drivers" "$port/downstream/include" "$port/sources/kernel/"
-# Checks every imported file against the port's checksums, then patches it.
-python3 "$port/scripts/upstream/prepare-wifi.py"
+python3 "$here/import-scsc.py" "$port/patches/upstream-wifi" "$port/downstream" "$port/scsc"
 
 m() {
 	make -C "$port/sources/linux-7.3" O="$port/build/kernel-upstream" ARCH=arm64 \
@@ -30,7 +28,7 @@ m() {
 }
 m modules
 m modules_install
-m M="$port/sources/scsc-upstream" modules
-m M="$port/sources/scsc-upstream" modules_install
+m M="$port/scsc" modules
+m M="$port/scsc" modules_install
 rm -f "$port"/modules/usr/lib/modules/*/build
 tar -C "$port/modules" --owner=0 --group=0 -cf "$port/modules.tar" .
