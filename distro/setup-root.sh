@@ -30,7 +30,7 @@ dconf update
 
 for m in /usr/lib/modules/*; do depmod "${m##*/}"; done
 systemctl set-default graphical.target
-systemctl enable gdm NetworkManager bluetooth gta4xl-fbcon serial-getty@ttyGS0
+systemctl enable gdm NetworkManager bluetooth gta4xl-fbcon
 systemctl disable sshd
 systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target \
 	NetworkManager-wait-online.service

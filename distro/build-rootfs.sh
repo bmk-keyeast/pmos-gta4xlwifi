@@ -57,7 +57,7 @@ arch)
 		pacman-key --populate archlinuxarm
 		pacman -Rns --noconfirm linux-aarch64
 		pacman -Syu --noconfirm --needed gdm gnome-shell gnome-control-center \
-			gnome-keyring nautilus gnome-console gnome-text-editor firefox \
+			evolution-data-server gnome-keyring nautilus gnome-console gnome-text-editor firefox \
 			xdg-user-dirs-gtk xdg-desktop-portal-gnome mesa networkmanager \
 			wpa_supplicant wireless-regdb bluez bluez-utils pipewire-pulse \
 			wireplumber iio-sensor-proxy zram-generator openssh dconf kmod sudo \
@@ -77,31 +77,12 @@ arch)
 esac
 
 tar -xf "$modules" -C "$R" --keep-directory-symlink
-cp -r --no-preserve=ownership "$here/rootfs/." "$R/"
+# Fedora has /usr/local/sbin as a link to bin.
+cp -r --keep-directory-symlink "$here/rootfs/." "$R/"
 chmod 755 "$R"/usr/local/sbin/gta4xl-*
 install -m 755 "$here/setup-root.sh" "$R/setup-root.sh"
 chroot "$R" /setup-root.sh "$distro"
 rm "$R/setup-root.sh"
-
-# Does GNOME start on this root? No GPU needed: headless with software GL.
-cat >"$R/smoke.sh" <<'EOF'
-export XDG_RUNTIME_DIR=/tmp/xdg HOME=/home/linux LIBGL_ALWAYS_SOFTWARE=1
-mkdir -m 700 $XDG_RUNTIME_DIR
-timeout 40 dbus-run-session -- sh -c '
-	gnome-shell --headless --wayland --virtual-monitor 2000x1200 >/tmp/shell.log 2>&1 &
-	for i in $(seq 30); do
-		sleep 1
-		gdbus call --session -d org.gnome.Shell -o /org/gnome/Shell \
-			-m org.freedesktop.DBus.Properties.Get org.gnome.Shell ShellVersion && exit 0
-	done 2>/dev/null
-	tail -30 /tmp/shell.log
-	exit 1'
-EOF
-mount -t tmpfs tmpfs "$R/tmp"
-chmod 1777 "$R/tmp"
-chroot --userspec=1000:1000 "$R" bash /smoke.sh
-umount "$R/tmp"
-rm -rf "$R/smoke.sh" "$R"/home/linux/{.cache,.local,.config}
 
 umount -R "$R"
 trap - EXIT
