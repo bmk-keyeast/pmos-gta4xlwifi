@@ -35,7 +35,10 @@ in_vm systemctl is-active NetworkManager systemd-logind dbus gdm || true
 in_vm bash -c '. /etc/os-release; echo "$PRETTY_NAME"; uname -m; localectl status; id linux; cat /etc/fstab; systemd-analyze'
 in_vm journalctl -b -p err --no-pager -o cat | sort | uniq -c | tail -30
 
+in_vm bash -c 'systemctl --global is-enabled dbus.socket dbus.service pipewire.socket; loginctl --no-legend' || true
 in_vm systemctl stop gdm
+in_vm loginctl terminate-user linux 2>/dev/null || true
+sleep 3
 in_vm --uid=linux -p PAMName=login -E LIBGL_ALWAYS_SOFTWARE=1 bash -c '
 	gnome-shell --headless --wayland --virtual-monitor 2000x1200 >/tmp/shell.log 2>&1 &
 	for i in $(seq 40); do
@@ -50,5 +53,11 @@ in_vm --uid=linux -p PAMName=login -E LIBGL_ALWAYS_SOFTWARE=1 bash -c '
 			exit 0
 		fi
 	done
+	echo "--- session"
+	env | grep -E "XDG|DBUS"
+	ls -la "/run/user/$(id -u)"
+	systemctl --user list-units --no-pager --plain "dbus*" "*.socket"
+	systemctl status --no-pager -n 20 "user@$(id -u)"
+	echo "--- shell"
 	tail -40 /tmp/shell.log
 	exit 1'

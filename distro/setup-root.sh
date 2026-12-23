@@ -34,8 +34,10 @@ systemctl enable gdm NetworkManager bluetooth gta4xl-fbcon
 systemctl disable sshd
 systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target \
 	NetworkManager-wait-online.service
-# No netfilter in this kernel.
-[ ! -f /usr/lib/systemd/system/firewalld.service ] || systemctl mask firewalld
+# This kernel has no netfilter and no audit.
+for u in firewalld auditd audit-rules; do
+	[ ! -f /usr/lib/systemd/system/$u.service ] || systemctl mask $u.service
+done
 systemd-analyze verify --man=no /etc/systemd/system/gta4xl-*.service
 
 # Unique per tablet: made again on first start.

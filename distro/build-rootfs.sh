@@ -28,7 +28,7 @@ fedora)
 		gnome-keyring nautilus ptyxis gnome-text-editor firefox xdg-user-dirs-gtk \
 		xdg-desktop-portal-gnome mesa-dri-drivers mesa-libGL mesa-libEGL \
 		NetworkManager-wifi wpa_supplicant wireless-regdb bluez pipewire-pulseaudio \
-		wireplumber iio-sensor-proxy zram-generator openssh-server dconf dbus-daemon kmod sudo \
+		wireplumber iio-sensor-proxy zram-generator openssh-server dconf kmod sudo \
 		e2fsprogs glibc-langpack-ko glibc-langpack-en google-noto-sans-cjk-vf-fonts \
 		google-noto-sans-fonts ibus-hangul usbutils
 	dnf -y -q --installroot="$R" clean all
