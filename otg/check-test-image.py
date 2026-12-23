@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Check a test boot.img: otg/check-test-image.py <prepared directory>"""
+"""Check a boot.img: otg/check-test-image.py <prepared directory> [test|distro]"""
 import struct
 import sys
 from pathlib import Path
 
 BOOT_PARTITION = 61865984  # measured on SM-P610, see HANDOFF.md
 port = Path(sys.argv[1])
+distro = sys.argv[2:] == ['distro']
+here = Path(__file__).resolve().parent
 image = port/'artifacts/boot-upstream-peripherals-nofallback.img'
 
 
@@ -39,13 +41,23 @@ for name, path in [('Image', out/'Image'),
                    ('dtb', out/'dts/exynos/exynos9610-gta4xl-peripherals.dtb'),
                    ('initramfs', port/'build/upstream-initramfs.cpio.xz')]:
     assert path.read_bytes() in new['kernel'], f'{name} is not in the uniLoader payload'
-init = (Path(__file__).parent/'test-init').read_bytes()
-assert init in (port/'build/upstream-initramfs.cpio').read_bytes(), 'wrong init'
+cpio = (port/'build/upstream-initramfs.cpio').read_bytes()
+assert (here/'test-init').read_bytes() in cpio, 'test-init is not in the initramfs'
+if distro:
+    assert (here.parent/'distro/boot-init').read_bytes() in cpio, 'boot-init is missing'
 
 config = (port/'build/kernel-upstream/.config').read_text().splitlines()
-for on in ['GTA4XL_SM5713_OTG', 'USB_XHCI_PLATFORM', 'USB_STORAGE', 'USB_HID', 'BLK_DEV_SD',
-           'USB_CONFIGFS_ACM', 'FB_SIMPLE', 'FRAMEBUFFER_CONSOLE', 'PSTORE_RAM', 'S3C2410_WATCHDOG']:
-    assert f'CONFIG_{on}=y' in config, f'{on} is off'
-for off in ['DRM', 'SOUND', 'MEDIA_SUPPORT', 'SCSI_UFSHCD']:
-    assert not any(l.startswith(f'CONFIG_{off}=') for l in config), f'{off} is on'
+on_y = ['GTA4XL_SM5713_OTG', 'USB_XHCI_PLATFORM', 'USB_STORAGE', 'USB_HID', 'BLK_DEV_SD',
+           'USB_CONFIGFS_ACM', 'FB_SIMPLE', 'FRAMEBUFFER_CONSOLE', 'PSTORE_RAM', 'S3C2410_WATCHDOG']
+on_m, off = [], ['DRM', 'SOUND', 'MEDIA_SUPPORT', 'SCSI_UFSHCD']
+if distro:
+    on_y += ['EXT4_FS', 'SCSI_UFS_EXYNOS9610', 'MMC_DW_EXYNOS', 'CGROUPS', 'FANOTIFY', 'AUTOFS_FS']
+    on_m = ['DRM', 'DRM_PANFROST', 'DRM_EXYNOS9610', 'CFG80211', 'BT', 'SND_USB_AUDIO', 'ZRAM']
+    off = ['SND_SOC', 'SND_SOC_EXYNOS9610_ABOX']
+for name in on_y:
+    assert f'CONFIG_{name}=y' in config, f'{name} is not built in'
+for name in on_m:
+    assert f'CONFIG_{name}=m' in config or f'CONFIG_{name}=y' in config, f'{name} is off'
+for name in off:
+    assert not any(l.startswith(f'CONFIG_{name}=') for l in config), f'{name} is on'
 print(f'{image.name}: {new["size"]} bytes, all checks passed')

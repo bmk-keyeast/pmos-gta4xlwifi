@@ -1,0 +1,8 @@
+[Unit]
+Description=USB serial console gadget
+RequiresMountsFor=/sys/kernel/config
+After=sys-kernel-config.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gta4xl-gadget

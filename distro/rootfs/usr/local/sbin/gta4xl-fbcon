@@ -1,0 +1,7 @@
+#!/bin/sh
+# The boot console and the display driver share one framebuffer. Let go of the
+# console before the desktop starts, or kernel text draws over it.
+for v in /sys/class/vtconsole/vtcon*; do
+	grep -q 'frame buffer' "$v/name" && echo 0 >"$v/bind"
+done
+echo 1 >/proc/sys/kernel/printk

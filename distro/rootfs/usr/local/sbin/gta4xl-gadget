@@ -1,0 +1,19 @@
+#!/bin/sh
+# USB device mode: one serial port (COM port on Windows) with a login prompt.
+# Runs whenever the controller appears, so also after leaving host mode.
+set -eu
+G=/sys/kernel/config/usb_gadget/gta4xl
+if [ ! -d $G ]; then
+	mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/acm.0
+	echo 0x1d6b >$G/idVendor
+	echo 0x0104 >$G/idProduct
+	echo 0xef >$G/bDeviceClass
+	echo 0x02 >$G/bDeviceSubClass
+	echo 0x01 >$G/bDeviceProtocol
+	echo gta4xl >$G/strings/0x409/serialnumber
+	echo Samsung >$G/strings/0x409/manufacturer
+	echo 'Galaxy Tab S6 Lite' >$G/strings/0x409/product
+	echo 100 >$G/configs/c.1/MaxPower
+	ln -s $G/functions/acm.0 $G/configs/c.1/
+fi
+[ -n "$(cat $G/UDC)" ] || ls /sys/class/udc | head -n 1 >$G/UDC

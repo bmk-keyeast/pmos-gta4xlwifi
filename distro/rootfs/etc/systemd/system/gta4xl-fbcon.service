@@ -1,0 +1,13 @@
+[Unit]
+Description=Release the framebuffer console for the desktop
+After=systemd-modules-load.service
+Before=display-manager.service
+ConditionPathExists=/dev/dri/card0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/gta4xl-fbcon
+
+[Install]
+WantedBy=graphical.target

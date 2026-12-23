@@ -1,0 +1,14 @@
+# Panel power-off and suspend are untested on SM-P610: keep the screen on.
+[org/gnome/desktop/session]
+idle-delay=uint32 0
+
+[org/gnome/settings-daemon/plugins/power]
+power-button-action='interactive'
+sleep-inactive-ac-type='nothing'
+sleep-inactive-battery-type='nothing'
+
+[org/gnome/desktop/input-sources]
+sources=[('xkb', 'us'), ('ibus', 'hangul')]
+
+[org/gnome/desktop/a11y/applications]
+screen-keyboard-enabled=true

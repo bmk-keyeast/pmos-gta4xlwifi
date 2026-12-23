@@ -1,0 +1,81 @@
+name: distro
+on:
+  push:
+    branches: [usb-otg]
+    paths: ['distro/**', '.github/workflows/distro.yml']
+permissions:
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm flex bison bc libelf-dev libssl-dev mkbootimg lz4 qemu-user-static >/dev/null
+          docker pull -q --platform linux/arm64 busybox:1.37.0-musl
+          docker cp "$(docker create --platform linux/arm64 busybox:1.37.0-musl)":/bin/busybox busybox
+      - name: Check the init script
+        run: |
+          bb="qemu-aarch64-static ./busybox"
+          $bb sh -n distro/boot-init
+          for a in blkid grep mkdir mount sleep switch_root umount; do
+            $bb --list | grep -qx "$a" || { echo "::error::busybox lacks $a"; exit 1; }
+          done
+          truncate -s 16M t.img; mkfs.ext4 -q -L gta4xl-linux t.img
+          $bb blkid t.img | grep 'LABEL="gta4xl-linux"'
+      - name: Build
+        run: |
+          set -o pipefail
+          sh distro/build-boot.sh port busybox 2>&1 | grep -vE '^ +[A-Z0-9_]+( \[M\])? +[^ ]|^patching|^Hunk' | tail -60
+      - name: Check the image
+        run: |
+          python3 otg/check-test-image.py port distro
+          for m in panfrost exynos9610-dpu scsc_platform_mif scsc_mx scsc_wlan scsc_bt cfg80211 bluetooth zram; do
+            tar -tf port/modules.tar | grep -E "/$m\.ko" || { [ $m = cfg80211 ] && grep -x CONFIG_CFG80211=y port/build/kernel-upstream/.config; } || { echo "::error::$m missing"; exit 1; }
+          done
+          mkdir out
+          cp port/boot.img port/modules.tar distro/install-firmware.sh out/
+          cp port/build/kernel-upstream/.config out/kernel.config
+          (cd out && sha256sum * | tee SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gta4xlwifi-linux-boot-UNTESTED
+          path: out/
+          if-no-files-found: error
+  rootfs:
+    needs: boot
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [fedora, arch]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with:
+          name: gta4xlwifi-linux-boot-UNTESTED
+          path: boot
+      - name: Build
+        run: |
+          mkdir out
+          docker run --rm --privileged -v "$PWD:/w" -w /w -v /var/tmp fedora:44 sh -c '
+            dnf -y -q install e2fsprogs bsdtar gnupg2 xz kmod >/dev/null &&
+            exec bash distro/build-rootfs.sh ${{ matrix.distro }} boot/modules.tar out/gta4xlwifi-${{ matrix.distro }}.img'
+      - name: Compress
+        run: |
+          sudo chown -R "$USER" out && cd out
+          xz -T0 -3 *.img
+          sha256sum * | tee SHA256SUMS
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gta4xlwifi-${{ matrix.distro }}-rootfs-UNTESTED
+          path: out/
+          compression-level: 0
+          if-no-files-found: error

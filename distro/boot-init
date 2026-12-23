@@ -1,0 +1,44 @@
+#!/bin/busybox sh
+# PID 1: hand over to systemd on the ext4 filesystem labelled gta4xl-linux.
+# A microSD card wins over the internal storage.
+export PATH=/bin
+LABEL=gta4xl-linux
+/bin/busybox --install -s /bin
+mkdir -p /proc /sys /dev /root
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+
+say() { echo "boot-init: $*" >/dev/kmsg; }
+
+find_root() {
+	for d in /dev/mmcblk* /dev/sd*; do
+		[ -b "$d" ] || continue
+		blkid "$d" | grep -q "LABEL=\"$LABEL\"" && echo "$d" && return
+	done
+	return 1
+}
+
+# Give a card the time to show up before settling for internal storage.
+sleep 3
+n=0
+until dev=$(find_root); do
+	n=$((n + 1))
+	[ $n -lt 20 ] || break
+	sleep 1
+done
+
+if [ -z "$dev" ]; then
+	say "no filesystem labelled $LABEL"
+elif ! mount -t ext4 -o noatime "$dev" /root; then
+	say "cannot mount $dev"
+elif [ ! -x /root/usr/lib/systemd/systemd ]; then
+	say "no systemd on $dev"
+	umount /root
+else
+	say "root is $dev"
+	for m in proc sys dev; do mount --move /$m /root/$m; done
+	exec switch_root /root /usr/lib/systemd/systemd
+fi
+say 'starting the rescue console'
+exec /bin/sh /usr/local/sbin/linux-init
