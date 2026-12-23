@@ -1,0 +1,730 @@
+From: bmk <bmk@bmk.kr>
+Subject: [PATCH] gta4xl: USB host/device switching through the SM5713
+
+Watch the SM5713 Type-C CC state and switch dwc3 to host, with the charger's
+boost sourcing 5 V, while a sink (flash drive, keyboard, hub) is attached.
+Also give the Exynos9610 PHY a host mode: without a VBUS pad the session
+signals are forced for a device and D+/D- are not pulled down.
+
+Register values come from Samsung's GPLv2 sm5713 and phy-exynos-usb3p1
+drivers; the ordering was compared with XDify01's Galaxy A51 port.
+Compile-tested only. Never run on hardware.
+
+Signed-off-by: bmk <bmk@bmk.kr>
+---
+diff --git a/arch/arm64/boot/dts/exynos/exynos9610-gta4xl-peripherals.dts b/arch/arm64/boot/dts/exynos/exynos9610-gta4xl-peripherals.dts
+index 4ca2bef..87f9756 100644
+--- a/arch/arm64/boot/dts/exynos/exynos9610-gta4xl-peripherals.dts
++++ b/arch/arm64/boot/dts/exynos/exynos9610-gta4xl-peripherals.dts
+@@ -318,7 +318,10 @@
+ 		clock-names = "bus_early", "ref", "suspend";
+ 		phys = <&usbdrd_phy 0>;
+ 		phy-names = "usb2-phy";
+-		dr_mode = "peripheral";
++		dr_mode = "otg";
++		usb-role-switch;
++		role-switch-default-mode = "peripheral";
++		snps,dis_u3_susphy_quirk;
+ 		maximum-speed = "high-speed";
+ 		snps,dis-u2-freeclk-exists-quirk;
+ 		snps,dis_u2_susphy_quirk;
+@@ -374,6 +377,12 @@
+ 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+ 		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+ 	};
++
++	usbpd_irq: usbpd-irq-pins {
++		samsung,pins = "gpa2-3";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++	};
+ };
+ 
+ #include "exynos9610-gta4xl-wifi.dtsi"
+@@ -413,6 +422,26 @@
+ 		clock-output-names = "oscclk_rco";
+ 	};
+ 
++	/* I2C0 pins, same arrangement as I2C1 below. */
++	i2c-typec {
++		compatible = "i2c-gpio";
++		sda-gpios = <&gpp0 0 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		scl-gpios = <&gpp0 1 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		i2c-gpio,delay-us = <5>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		typec@33 {
++			compatible = "samsung,gta4xl-sm5713-otg";
++			reg = <0x33>;
++			pinctrl-names = "default";
++			pinctrl-0 = <&usbpd_irq>;
++			interrupts-extended = <&gpa2 3 IRQ_TYPE_LEVEL_LOW>;
++			samsung,power = <&sm5713_power>;
++			usb-role-switch = <&usb>;
++		};
++	};
++
+ 	/* I2C1 pins, open drain at 100 kHz until the hardware bus is enabled. */
+ 	i2c-power {
+ 		compatible = "i2c-gpio";
+@@ -422,7 +451,7 @@
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+ 
+-		power@49 {
++		sm5713_power: power@49 {
+ 			compatible = "samsung,gta4xl-sm5713-power";
+ 			reg = <0x49>;
+ 			io-channels = <&battery_adc 1>, <&battery_adc 3>;
+diff --git a/drivers/phy/samsung/phy-exynos5-usbdrd.c b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+index 924745d..57dc252 100644
+--- a/drivers/phy/samsung/phy-exynos5-usbdrd.c
++++ b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+@@ -531,6 +531,7 @@ struct exynos5_usbdrd_phy {
+ 
+ 	struct typec_switch_dev *sw;
+ 	enum typec_orientation orientation;
++	bool host_mode;
+ };
+ 
+ static inline
+@@ -1986,6 +1987,72 @@ static const struct exynos5_usbdrd_phy_config phy_cfg_exynos7870[] = {
+ 	},
+ };
+ 
++/*
++ * The board has no VBUS pad on the PHY ("is_not_vbus_pad" downstream), so the
++ * session signals are forced in software. That is only right for a device:
++ * a host must drop them and pull D+/D- down to see a connect.
++ */
++static int exynos9610_usbdrd_phy_set_mode(struct phy *phy, enum phy_mode mode,
++					  int submode)
++{
++	struct phy_usb_instance *inst = phy_get_drvdata(phy);
++	struct exynos5_usbdrd_phy *phy_drd = to_usbdrd_phy(inst);
++	void __iomem *regs = phy_drd->reg_phy;
++	bool host = mode == PHY_MODE_USB_HOST;
++	u32 utmi, hsp;
++	int ret;
++
++	if (!host && mode != PHY_MODE_USB_DEVICE)
++		return -EINVAL;
++
++	ret = clk_bulk_prepare_enable(phy_drd->drv_data->n_clks, phy_drd->clks);
++	if (ret)
++		return ret;
++
++	utmi = readl(regs + EXYNOS850_DRD_UTMI);
++	hsp = readl(regs + EXYNOS850_DRD_HSP);
++	if (host) {
++		utmi |= UTMI_DP_PULLDOWN | UTMI_DM_PULLDOWN;
++		utmi &= ~(UTMI_FORCE_BVALID | UTMI_FORCE_VBUSVALID);
++		hsp &= ~(HSP_VBUSVLDEXTSEL | HSP_VBUSVLDEXT);
++	} else {
++		utmi &= ~(UTMI_DP_PULLDOWN | UTMI_DM_PULLDOWN);
++		utmi |= UTMI_FORCE_BVALID | UTMI_FORCE_VBUSVALID;
++		hsp |= HSP_VBUSVLDEXTSEL | HSP_VBUSVLDEXT;
++	}
++	writel(utmi, regs + EXYNOS850_DRD_UTMI);
++	writel(hsp, regs + EXYNOS850_DRD_HSP);
++
++	clk_bulk_disable_unprepare(phy_drd->drv_data->n_clks, phy_drd->clks);
++	phy_drd->host_mode = host;
++	return 0;
++}
++
++/* The common init sets up a device; a resume in host mode must not. */
++static int exynos9610_usbdrd_phy_init(struct phy *phy)
++{
++	struct phy_usb_instance *inst = phy_get_drvdata(phy);
++	struct exynos5_usbdrd_phy *phy_drd = to_usbdrd_phy(inst);
++	int ret;
++
++	ret = exynos850_usbdrd_phy_init(phy);
++	if (ret || !phy_drd->host_mode)
++		return ret;
++	ret = exynos9610_usbdrd_phy_set_mode(phy, PHY_MODE_USB_HOST, 0);
++	if (ret)
++		exynos850_usbdrd_phy_exit(phy);
++	return ret;
++}
++
++static const struct phy_ops exynos9610_usbdrd_phy_ops = {
++	.init		= exynos9610_usbdrd_phy_init,
++	.exit		= exynos850_usbdrd_phy_exit,
++	.power_on	= exynos5_usbdrd_phy_power_on,
++	.power_off	= exynos5_usbdrd_phy_power_off,
++	.set_mode	= exynos9610_usbdrd_phy_set_mode,
++	.owner		= THIS_MODULE,
++};
++
+ static const struct exynos5_usbdrd_phy_config phy_cfg_exynos9610[] = {
+ 	{
+ 		.id = EXYNOS5_DRDPHY_UTMI,
+@@ -2137,7 +2204,7 @@ static const char * const exynos9610_clk_names[] = {
+ 
+ static const struct exynos5_usbdrd_phy_drvdata exynos9610_usbdrd_phy = {
+ 	.phy_cfg = phy_cfg_exynos9610,
+-	.phy_ops = &exynos850_usbdrd_phy_ops,
++	.phy_ops = &exynos9610_usbdrd_phy_ops,
+ 	.pmu_offset_usbdrd0_phy = 0x704,
+ 	.clk_names = exynos9610_clk_names,
+ 	.n_clks = ARRAY_SIZE(exynos9610_clk_names),
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index 34c4bf5..7f65aa1 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -19,6 +19,14 @@ config GTA4XL_SM5713_POWER
+ 	  are monitored through IIO. USB source classification uses the
+ 	  existing MUIC BC1.2 detection result. Charging pauses in sleep.
+ 
++config GTA4XL_SM5713_OTG
++	tristate "Samsung gta4xl SM5713 USB host/device switching"
++	depends on GTA4XL_SM5713_POWER && USB_ROLE_SWITCH
++	help
++	  Switch the Samsung Galaxy Tab S6 Lite Type-C port between USB
++	  device and host mode from the SM5713 CC detection, and supply 5 V
++	  to attached accessories.
++
+ config POWER_SUPPLY_DEBUG
+ 	bool "Power supply debug"
+ 	help
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index 2b10c56..01305c4 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -137,3 +137,4 @@ obj-$(CONFIG_MACSMC_POWER)	+= macsmc-power.o
+ obj-$(CONFIG_CHARGER_MAX77759)	+= max77759_charger.o
+ 
+ obj-$(CONFIG_GTA4XL_SM5713_POWER) += gta4xl-sm5713.o
++obj-$(CONFIG_GTA4XL_SM5713_OTG) += gta4xl-sm5713-otg.o
+diff --git a/drivers/power/supply/gta4xl-sm5713-otg.c b/drivers/power/supply/gta4xl-sm5713-otg.c
+new file mode 100644
+index 0000000..7639a98
+--- /dev/null
++++ b/drivers/power/supply/gta4xl-sm5713-otg.c
+@@ -0,0 +1,292 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SM5713 Type-C port control for Samsung gta4xl: USB host/device switching.
++ *
++ * Watches the CC state. A sink partner (Rd: flash drive, keyboard, hub) makes
++ * the tablet a host sourcing 5 V; anything else leaves it a device. There is
++ * no USB PD, VCONN or role swap. Register values follow Samsung's GPLv2
++ * sm5713_typec driver.
++ */
++#include <linux/i2c.h>
++#include <linux/interrupt.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/usb/role.h>
++#include <linux/workqueue.h>
++
++#include "gta4xl-sm5713.h"
++
++#define PD_INT1		0x01
++#define PD_INT_COUNT	5
++#define PD_INT_MASK1	0x06
++#define PD_STATUS1	0x0b
++#define  PD_ATTACH	BIT(3)
++#define  PD_DETACH	BIT(4)
++#define PD_CC_STATUS	0x28
++#define  PD_CC_TYPE	GENMASK(2, 0)
++#define  PD_CC_SINK	2
++#define PD_CC_CNTL3	0x2b
++#define PD_PD_CNTL1	0x38
++#define PD_PD_STATE0	0xd5
++
++struct gta4xl_otg {
++	struct i2c_client *client;
++	struct device *power;
++	struct usb_role_switch *role;
++	struct delayed_work work;
++	bool host;
++	bool failed;	/* do not retry until the cable is unplugged */
++};
++
++/* sm5713_usbpd_reg_init(), without the water detection the board disables. */
++static const u8 gta4xl_otg_init_regs[][2] = {
++	{ PD_PD_CNTL1, 0x00 },	/* no PD: there is no policy engine here */
++	{ 0x29, 0x80 },		/* CC_CNTL1: dual role, default Rp */
++	{ 0x2a, 0x12 },		/* CC_CNTL2: 70 ms DRP period, 50% duty */
++	{ 0x24, 0x00 },		/* CORR_CNTL5: release SBU sourcing */
++	{ 0x23, 0x92 },		/* CORR_CNTL4 */
++	{ 0xee, 0x28 }, { 0x3d, 0x77 }, { 0x3e, 0x01 }, { 0x9a, 0x11 },
++	{ 0x93, 0x0e }, { 0x99, 0x7d }, { 0x9c, 0x28 },
++};
++
++static void gta4xl_otg_stop(struct gta4xl_otg *otg)
++{
++	struct device *dev = &otg->client->dev;
++
++	if (!otg->host)
++		return;
++	/* Remove VBUS before becoming a device again. */
++	if (gta4xl_sm5713_source(otg->power, false)) {
++		dev_err(dev, "VBUS off failed, will retry\n");
++		return;
++	}
++	if (usb_role_switch_set_role(otg->role, USB_ROLE_DEVICE))
++		dev_err(dev, "Device role failed\n");
++	i2c_smbus_write_byte_data(otg->client, PD_CC_CNTL3, 0x80);
++	otg->host = false;
++	dev_info(dev, "USB device mode\n");
++}
++
++static int gta4xl_otg_start(struct gta4xl_otg *otg)
++{
++	int ret;
++
++	ret = usb_role_switch_set_role(otg->role, USB_ROLE_HOST);
++	if (ret)
++		return ret;
++	ret = gta4xl_sm5713_source(otg->power, true);
++	if (ret) {
++		usb_role_switch_set_role(otg->role, USB_ROLE_DEVICE);
++		return ret;
++	}
++	otg->host = true;
++	dev_info(&otg->client->dev, "USB host mode, sourcing VBUS\n");
++	return 0;
++}
++
++static void gta4xl_otg_work(struct work_struct *work)
++{
++	struct gta4xl_otg *otg = container_of(to_delayed_work(work),
++					      struct gta4xl_otg, work);
++	struct device *dev = &otg->client->dev;
++	int cc, st, ret = 0;
++
++	cc = i2c_smbus_read_byte_data(otg->client, PD_CC_STATUS);
++	st = i2c_smbus_read_byte_data(otg->client, PD_STATUS1);
++	if (cc < 0 || st < 0) {
++		dev_warn_ratelimited(dev, "CC status read failed\n");
++		gta4xl_otg_stop(otg);
++	} else if ((cc & PD_CC_TYPE) != PD_CC_SINK || !(st & PD_ATTACH)) {
++		gta4xl_otg_stop(otg);
++		otg->failed = false;
++	} else if (otg->host) {
++		ret = gta4xl_sm5713_source_check(otg->power);
++		if (ret)
++			gta4xl_otg_stop(otg);
++	} else if (!otg->failed) {
++		ret = gta4xl_otg_start(otg);
++	}
++	if (ret) {
++		dev_warn(dev, "Host mode stopped (%d); replug to retry\n", ret);
++		otg->failed = true;
++	}
++	/*
++	 * The slow poll covers a missed interrupt while this is being brought
++	 * up; it can go once the interrupt is proven on hardware.
++	 */
++	queue_delayed_work(system_freezable_wq, &otg->work,
++			   msecs_to_jiffies(otg->host ? 250 : 2000));
++}
++
++static irqreturn_t gta4xl_otg_irq(int irq, void *data)
++{
++	struct gta4xl_otg *otg = data;
++	int i;
++
++	/* Read-to-clear; the work looks at the live status instead. */
++	for (i = 0; i < PD_INT_COUNT; i++)
++		i2c_smbus_read_byte_data(otg->client, PD_INT1 + i);
++	mod_delayed_work(system_freezable_wq, &otg->work, 0);
++	return IRQ_HANDLED;
++}
++
++static int gta4xl_otg_hw_init(struct i2c_client *client)
++{
++	int i, st, state, ret;
++
++	for (i = 0; i < ARRAY_SIZE(gta4xl_otg_init_regs); i++) {
++		ret = i2c_smbus_write_byte_data(client, gta4xl_otg_init_regs[i][0],
++						gta4xl_otg_init_regs[i][1]);
++		if (ret)
++			return ret;
++	}
++	/* Start CC toggling, unless the bootloader left a cable attached. */
++	st = i2c_smbus_read_byte_data(client, PD_STATUS1);
++	if (st < 0)
++		return st;
++	state = i2c_smbus_read_byte_data(client, PD_PD_STATE0);
++	if (state < 0)
++		return state;
++	if (!(st & PD_ATTACH)) {
++		ret = i2c_smbus_write_byte_data(client, PD_CC_CNTL3,
++						(state & 0xf) == 1 ? 0x81 : 0x80);
++		if (ret)
++			return ret;
++	}
++	for (i = 0; i < PD_INT_COUNT; i++) {
++		ret = i2c_smbus_write_byte_data(client, PD_INT_MASK1 + i, i ? 0xff :
++						(u8)~(PD_ATTACH | PD_DETACH));
++		if (ret)
++			return ret;
++		ret = i2c_smbus_read_byte_data(client, PD_INT1 + i);
++		if (ret < 0)
++			return ret;
++	}
++	return 0;
++}
++
++static struct device *gta4xl_otg_get_power(struct device *dev)
++{
++	struct device_node *np = of_parse_phandle(dev->of_node, "samsung,power", 0);
++	struct i2c_client *power;
++	bool ok;
++
++	if (!np)
++		return ERR_PTR(-EINVAL);
++	power = of_find_i2c_device_by_node(np);
++	of_node_put(np);
++	if (!power)
++		return ERR_PTR(-EPROBE_DEFER);
++	device_lock(&power->dev);
++	/* The link keeps a reference and unbinds this driver first. */
++	ok = device_is_bound(&power->dev) &&
++	     device_link_add(dev, &power->dev, DL_FLAG_AUTOREMOVE_CONSUMER);
++	device_unlock(&power->dev);
++	put_device(&power->dev);
++	return ok ? &power->dev : ERR_PTR(-EPROBE_DEFER);
++}
++
++static void gta4xl_otg_put_role(void *data)
++{
++	usb_role_switch_put(data);
++}
++
++static void gta4xl_otg_cleanup(void *data)
++{
++	struct gta4xl_otg *otg = data;
++
++	cancel_delayed_work_sync(&otg->work);
++	gta4xl_otg_stop(otg);
++}
++
++static int gta4xl_otg_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct gta4xl_otg *otg;
++	int ret;
++
++	otg = devm_kzalloc(dev, sizeof(*otg), GFP_KERNEL);
++	if (!otg)
++		return -ENOMEM;
++	otg->client = client;
++	INIT_DELAYED_WORK(&otg->work, gta4xl_otg_work);
++	i2c_set_clientdata(client, otg);
++
++	otg->power = gta4xl_otg_get_power(dev);
++	if (IS_ERR(otg->power))
++		return dev_err_probe(dev, PTR_ERR(otg->power), "SM5713 power\n");
++	otg->role = usb_role_switch_get(dev);
++	if (IS_ERR_OR_NULL(otg->role))
++		return dev_err_probe(dev, otg->role ? PTR_ERR(otg->role) : -ENODEV,
++				     "USB role switch\n");
++	ret = devm_add_action_or_reset(dev, gta4xl_otg_put_role, otg->role);
++	if (ret)
++		return ret;
++	ret = gta4xl_otg_hw_init(client);
++	if (ret)
++		return dev_err_probe(dev, ret, "Type-C init\n");
++	ret = devm_add_action_or_reset(dev, gta4xl_otg_cleanup, otg);
++	if (ret)
++		return ret;
++	if (client->irq > 0) {
++		ret = devm_request_threaded_irq(dev, client->irq, NULL,
++						gta4xl_otg_irq, IRQF_ONESHOT,
++						"gta4xl-otg", otg);
++		if (ret)
++			return dev_err_probe(dev, ret, "Type-C interrupt\n");
++	}
++	queue_delayed_work(system_freezable_wq, &otg->work, 0);
++	return 0;
++}
++
++/* Nobody watches for faults in system sleep, so drop VBUS. */
++static int gta4xl_otg_suspend(struct device *dev)
++{
++	struct gta4xl_otg *otg = dev_get_drvdata(dev);
++
++	if (otg->client->irq > 0)
++		disable_irq(otg->client->irq);
++	gta4xl_otg_cleanup(otg);
++	return 0;
++}
++
++static int gta4xl_otg_resume(struct device *dev)
++{
++	struct gta4xl_otg *otg = dev_get_drvdata(dev);
++
++	if (otg->client->irq > 0)
++		enable_irq(otg->client->irq);
++	mod_delayed_work(system_freezable_wq, &otg->work, 0);
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(gta4xl_otg_pm, gta4xl_otg_suspend,
++				gta4xl_otg_resume);
++
++static void gta4xl_otg_shutdown(struct i2c_client *client)
++{
++	struct gta4xl_otg *otg = i2c_get_clientdata(client);
++
++	if (client->irq > 0)
++		disable_irq(client->irq);
++	gta4xl_otg_cleanup(otg);
++}
++
++static const struct of_device_id gta4xl_otg_match[] = {
++	{ .compatible = "samsung,gta4xl-sm5713-otg" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, gta4xl_otg_match);
++
++static struct i2c_driver gta4xl_otg_driver = {
++	.probe = gta4xl_otg_probe,
++	.shutdown = gta4xl_otg_shutdown,
++	.driver = {
++		.name = "gta4xl-sm5713-otg",
++		.of_match_table = gta4xl_otg_match,
++		.pm = pm_sleep_ptr(&gta4xl_otg_pm),
++	},
++};
++module_i2c_driver(gta4xl_otg_driver);
++MODULE_DESCRIPTION("Samsung gta4xl SM5713 USB host/device switching");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/power/supply/gta4xl-sm5713.c b/drivers/power/supply/gta4xl-sm5713.c
+index e3384e5..b6a8db8 100644
+--- a/drivers/power/supply/gta4xl-sm5713.c
++++ b/drivers/power/supply/gta4xl-sm5713.c
+@@ -13,8 +13,13 @@
+ #include <linux/regmap.h>
+ #include <linux/workqueue.h>
+ 
++#include "gta4xl-sm5713.h"
++
++#define SM_INT3		0x03
++#define SM_INT6		0x06
+ #define SM_STATUS1	0x0d
+ #define SM_STATUS2	0x0e
++#define SM_STATUS3	0x0f
+ #define SM_CNTL1	0x13
+ #define SM_CNTL2	0x14
+ #define SM_VBUSCNTL	0x15
+@@ -22,6 +27,19 @@
+ #define SM_CHGCNTL4	0x1a
+ #define SM_CHGCNTL5	0x1b
+ #define SM_WDT		0x22
++#define SM_BSTCNTL1	0x23
++#define SM_BST_MASK	0xcf
++#define SM_BST_5V1_900MA	0x46	/* downstream USB_OTG table entry */
++#define SM_MODE_MASK	0x0f
++#define SM_MODE_CHG	0x05
++#define SM_MODE_OTG	0x07
++#define SM_OTGFAIL	BIT(2)	/* INT3 and STATUS3 */
++#define SM_VBUSSHORT	BIT(0)	/* INT6 */
++#define MUIC_MANUAL_SW	0x06
++#define MUIC_SW_USB	0x09
++#define MUIC_CFG1	0x68
++#define MUIC_MANUAL	BIT(2)
++#define SOURCE_MIN_VBAT	(3500 * 2048 / 1000)	/* 3.5 V, gauge units */
+ #define SM_Q4		BIT(3)
+ 
+ struct gta4xl_power {
+@@ -36,6 +54,8 @@ struct gta4xl_power {
+ 	struct mutex lock;
+ 	struct delayed_work work;
+ 	bool thermal_stop;
++	bool sourcing;	/* boosting 5 V onto VBUS */
++	u8 saved_sw, saved_cfg1;
+ 	int health;
+ 	enum power_supply_usb_type usb_type;
+ };
+@@ -129,6 +149,121 @@ static int gta4xl_charge_off(struct gta4xl_power *p)
+ 	return regmap_update_bits(p->regmap, SM_WDT, BIT(0), 0);
+ }
+ 
++/* Boost off first; charging stays inhibited until this has succeeded. */
++static int gta4xl_source_off(struct gta4xl_power *p)
++{
++	int ret, err;
++
++	if (!p->sourcing)
++		return 0;
++	ret = regmap_update_bits(p->regmap, SM_CNTL2, SM_MODE_MASK, SM_MODE_CHG);
++	err = i2c_smbus_write_byte_data(p->muic, MUIC_MANUAL_SW, p->saved_sw);
++	if (!err)
++		err = i2c_smbus_write_byte_data(p->muic, MUIC_CFG1, p->saved_cfg1);
++	if (!ret)
++		p->sourcing = false;
++	return ret ?: err;
++}
++
++static int gta4xl_source_on(struct gta4xl_power *p)
++{
++	unsigned int val;
++	int ret, sw, cfg1;
++
++	if (p->sourcing)
++		return 0;
++	if (p->thermal_stop)
++		return -EPERM;
++	/* Never drive a port that something else is already powering. */
++	ret = regmap_read(p->regmap, SM_STATUS1, &val);
++	if (ret)
++		return ret;
++	if (val & BIT(0))
++		return -EBUSY;
++	ret = i2c_smbus_read_word_data(p->fg, 0x07);
++	if (ret < 0)
++		return ret;
++	if ((ret & 0x3fff) < SOURCE_MIN_VBAT)
++		return -EPERM;
++	sw = i2c_smbus_read_byte_data(p->muic, MUIC_MANUAL_SW);
++	if (sw < 0)
++		return sw;
++	cfg1 = i2c_smbus_read_byte_data(p->muic, MUIC_CFG1);
++	if (cfg1 < 0)
++		return cfg1;
++	ret = gta4xl_charge_off(p);
++	if (ret)
++		return ret;
++	/* Read-to-clear: drop faults latched before this session. */
++	ret = regmap_read(p->regmap, SM_INT3, &val);
++	if (!ret)
++		ret = regmap_read(p->regmap, SM_INT6, &val);
++	if (ret)
++		return ret;
++
++	p->saved_sw = sw;
++	p->saved_cfg1 = cfg1;
++	p->sourcing = true;
++	/* BC1.2 never runs as a host, so route D+/D- to the AP by hand. */
++	ret = i2c_smbus_write_byte_data(p->muic, MUIC_MANUAL_SW,
++					(sw & 0xc0) | MUIC_SW_USB);
++	if (!ret)
++		ret = i2c_smbus_write_byte_data(p->muic, MUIC_CFG1,
++						cfg1 | MUIC_MANUAL);
++	if (!ret)
++		ret = regmap_update_bits(p->regmap, SM_BSTCNTL1, SM_BST_MASK,
++					 SM_BST_5V1_900MA);
++	if (!ret)
++		ret = regmap_update_bits(p->regmap, SM_CNTL2, SM_MODE_MASK,
++					 SM_MODE_OTG);
++	if (ret)
++		gta4xl_source_off(p);
++	return ret;
++}
++
++int gta4xl_sm5713_source(struct device *dev, bool on)
++{
++	struct gta4xl_power *p = dev_get_drvdata(dev);
++	int ret;
++
++	mutex_lock(&p->lock);
++	ret = on ? gta4xl_source_on(p) : gta4xl_source_off(p);
++	mutex_unlock(&p->lock);
++	/* Let the charge policy pick up the new state now, not in 5 s. */
++	mod_delayed_work(system_wq, &p->work, 0);
++	return ret;
++}
++EXPORT_SYMBOL_GPL(gta4xl_sm5713_source);
++
++/* 0 while the boost is up and healthy. */
++int gta4xl_sm5713_source_check(struct device *dev)
++{
++	struct gta4xl_power *p = dev_get_drvdata(dev);
++	unsigned int st1 = 0, st3 = 0, int3 = 0, int6 = 0;
++	int ret = -EIO;
++
++	mutex_lock(&p->lock);
++	if (!p->sourcing)	/* the thermal policy turned it off */
++		goto out;
++	ret = regmap_read(p->regmap, SM_STATUS1, &st1);
++	if (!ret)
++		ret = regmap_read(p->regmap, SM_STATUS3, &st3);
++	if (!ret)
++		ret = regmap_read(p->regmap, SM_INT3, &int3);
++	if (!ret)
++		ret = regmap_read(p->regmap, SM_INT6, &int6);
++	if (!ret && ((st1 & BIT(2)) || ((st3 | int3) & SM_OTGFAIL) ||
++		     (int6 & SM_VBUSSHORT))) {
++		dev_warn(dev, "VBUS source fault: st1 %#x st3 %#x int3 %#x int6 %#x\n",
++			 st1, st3, int3, int6);
++		ret = -EIO;
++	}
++out:
++	mutex_unlock(&p->lock);
++	return ret;
++}
++EXPORT_SYMBOL_GPL(gta4xl_sm5713_source_check);
++
+ static int gta4xl_policy(struct gta4xl_power *p)
+ {
+ 	unsigned int status;
+@@ -151,6 +286,9 @@ static int gta4xl_policy(struct gta4xl_power *p)
+ 	p->health = temp <= 0 ? POWER_SUPPLY_HEALTH_COLD :
+ 		(temp >= 500 || charger_temp >= 800) ? POWER_SUPPLY_HEALTH_OVERHEAT :
+ 		POWER_SUPPLY_HEALTH_GOOD;
++	/* Our own boost looks like a charger: never charge from it. */
++	if (p->sourcing && !p->thermal_stop)
++		return 0;
+ 	ret = regmap_read(p->regmap, SM_STATUS1, &status);
+ 	if (ret)
+ 		goto stop;
+@@ -177,6 +315,8 @@ static int gta4xl_policy(struct gta4xl_power *p)
+ 	if (!ret)
+ 		return 0;
+ stop:
++	if (gta4xl_source_off(p))
++		dev_err(&p->fg->dev, "Failed to turn the VBUS source off\n");
+ 	if (gta4xl_charge_off(p))
+ 		return -EIO;
+ 	return ret;
+@@ -193,7 +333,7 @@ static int gta4xl_status(struct gta4xl_power *p, int *result)
+ 	ret = regmap_read(p->regmap, SM_STATUS2, &s2);
+ 	if (ret)
+ 		return ret;
+-	*result = !(s1 & BIT(0)) ? POWER_SUPPLY_STATUS_DISCHARGING :
++	*result = (p->sourcing || !(s1 & BIT(0))) ? POWER_SUPPLY_STATUS_DISCHARGING :
+ 		(s2 & BIT(5)) ? POWER_SUPPLY_STATUS_FULL :
+ 		(s2 & BIT(3)) ? POWER_SUPPLY_STATUS_CHARGING :
+ 		POWER_SUPPLY_STATUS_NOT_CHARGING;
+@@ -289,7 +429,7 @@ static int gta4xl_usb_get(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_ONLINE:
+ 		ret = regmap_read(p->regmap, SM_STATUS1, &value);
+ 		if (!ret)
+-			val->intval = !!(value & BIT(0));
++			val->intval = !p->sourcing && (value & BIT(0));
+ 		break;
+ 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+ 		ret = regmap_read(p->regmap, SM_VBUSCNTL, &value);
+@@ -371,6 +511,7 @@ static void gta4xl_cleanup(void *data)
+ 	struct gta4xl_power *p = data;
+ 
+ 	cancel_delayed_work_sync(&p->work);
++	gta4xl_source_off(p);
+ 	gta4xl_charge_off(p);
+ }
+ 
+diff --git a/drivers/power/supply/gta4xl-sm5713.h b/drivers/power/supply/gta4xl-sm5713.h
+new file mode 100644
+index 0000000..ba9285d
+--- /dev/null
++++ b/drivers/power/supply/gta4xl-sm5713.h
+@@ -0,0 +1,11 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __GTA4XL_SM5713_H
++#define __GTA4XL_SM5713_H
++
++struct device;
++
++/* @dev is the bound SM5713 power device; hold a device link to it. */
++int gta4xl_sm5713_source(struct device *dev, bool on);
++int gta4xl_sm5713_source_check(struct device *dev);
++
++#endif

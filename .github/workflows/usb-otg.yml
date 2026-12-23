@@ -1,0 +1,55 @@
+name: usb-otg
+on:
+  push:
+    branches: [usb-otg]
+    paths: ['otg/**', '.github/workflows/usb-otg.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      K: port/sources/linux-7.3
+      O: ${{ github.workspace }}/port/build/kernel-upstream
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm flex bison bc libelf-dev libssl-dev >/dev/null
+      - name: Apply the port's series plus 0300
+        run: |
+          sh otg/prepare.sh port
+          cd port
+          python3 scripts/build-upstream.py --prepare-only
+          python3 scripts/upstream/prepare-cpufreq-firmware.py
+      - name: Configure
+        run: |
+          mkdir -p "$O"
+          make -C "$K" O="$O" ARCH=arm64 LLVM=1 KCONFIG_ALLCONFIG="$PWD/port/configs/upstream/gta4xl.config" allnoconfig >/dev/null
+          # Kconfig drops options with unmet dependencies silently.
+          for s in $(grep -o '^CONFIG_[A-Z0-9_]*' otg/usb-host.config) CONFIG_USB_XHCI_PLATFORM CONFIG_USB_DWC3_DUAL_ROLE CONFIG_USB_CONFIGFS_ECM; do
+            grep -qx "$s=y" "$O/.config" || { echo "::error::$s missing"; bad=1; }
+          done
+          exit ${bad:-0}
+      - name: Build the changed files with extra warnings
+        run: |
+          set -o pipefail
+          make -C "$K" O="$O" ARCH=arm64 LLVM=1 W=1 -j"$(nproc)" \
+            drivers/power/supply/gta4xl-sm5713.o drivers/power/supply/gta4xl-sm5713-otg.o \
+            drivers/phy/samsung/phy-exynos5-usbdrd.o exynos/exynos9610-gta4xl-peripherals.dtb 2>&1 | tee w1.log | grep -vE '^ +(CC|HOSTCC|GEN|UPD|WRAP|SYSHDR|SYSTBL|HOSTLD|HDRINST) ' | tail -50
+          ! grep -E '(gta4xl-sm5713|phy-exynos5-usbdrd)[^ ]*:[0-9]+:[0-9]+: (warning|error)' w1.log
+      - name: Check the device tree
+        run: |
+          D="$O/scripts/dtc/dtc"; B="$O/arch/arm64/boot/dts/exynos/exynos9610-gta4xl-peripherals.dtb"
+          "$D" -q -I dtb -O dts "$B" > out.dts
+          grep -A22 'usb@13200000 {' out.dts
+          grep -A28 'i2c-typec {' out.dts
+      - name: Link the whole kernel
+        run: |
+          set -o pipefail
+          make -C "$K" O="$O" ARCH=arm64 LLVM=1 -j"$(nproc)" Image modules 2>&1 | grep -E 'warning|error|Error|undefined|  LD  |OBJCOPY' | tail -40
+          ls -l "$O/arch/arm64/boot/Image"
+          grep -E ' (gta4xl_sm5713_source|gta4xl_otg_probe|xhci_plat_probe|exynos9610_usbdrd_phy_set_mode)$' "$O/System.map"
