@@ -16,7 +16,8 @@ install -m 755 "$busybox" "$port/tools/adbd-aarch64"
 # tools/magiskboot is a wrapper with its author's mkbootimg path in it.
 sed -i -e 's|^AOSP = .*|AOSP = "/usr/bin"|' -e 's|"unpack_bootimg.py"|"unpack_bootimg"|' \
 	-e 's|"mkbootimg.py"|"mkbootimg"|' "$port/tools/magiskboot"
-chmod 755 "$port/tools/magiskboot"
+# The build script wants the port's own init executable, though we never run it.
+chmod 755 "$port/tools/magiskboot" "$port/scripts/upstream/init"
 
 cd "$port"
 exec python3 scripts/build-upstream.py --slot boot --no-fallback \
