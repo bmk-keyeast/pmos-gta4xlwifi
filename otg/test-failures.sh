@@ -7,7 +7,11 @@ t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 grep '^[+ ]' "$1" | cut -c2- >"$t/src"
 grep -hE '^#define +(SM|PD|MUIC|SOURCE)_|^#define  PD_' "$t/src" >"$t/driver.h"
-get() { sed -n "/^$1/,/^}/p" "$t/src" | grep . || { echo "$1 not found" >&2; exit 1; }; }
+# Print the definition that starts with $1, not a declaration of it.
+get() {
+	awk -v s="$1" 'index($0, s) == 1 && !/;$/ { f = 1 } f { print } f && /^}/ { exit }' \
+		"$t/src" | grep . || { echo "$1 not found" >&2; exit 1; }
+}
 {
 	get 'struct gta4xl_otg {'
 	get 'static int gta4xl_source_off('
