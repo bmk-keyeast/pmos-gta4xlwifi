@@ -498,7 +498,7 @@ index 0000000..7639a98
 +MODULE_DESCRIPTION("Samsung gta4xl SM5713 USB host/device switching");
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/power/supply/gta4xl-sm5713.c b/drivers/power/supply/gta4xl-sm5713.c
-index e3384e5..b6a8db8 100644
+index e3384e5..f67d7e8 100644
 --- a/drivers/power/supply/gta4xl-sm5713.c
 +++ b/drivers/power/supply/gta4xl-sm5713.c
 @@ -13,8 +13,13 @@
@@ -540,11 +540,11 @@ index e3384e5..b6a8db8 100644
  	struct delayed_work work;
  	bool thermal_stop;
 +	bool sourcing;	/* boosting 5 V onto VBUS */
-+	u8 saved_sw, saved_cfg1;
++	u8 saved_sw, saved_cfg1, saved_bst;
  	int health;
  	enum power_supply_usb_type usb_type;
  };
-@@ -129,6 +149,121 @@ static int gta4xl_charge_off(struct gta4xl_power *p)
+@@ -129,6 +149,128 @@ static int gta4xl_charge_off(struct gta4xl_power *p)
  	return regmap_update_bits(p->regmap, SM_WDT, BIT(0), 0);
  }
  
@@ -556,6 +556,9 @@ index e3384e5..b6a8db8 100644
 +	if (!p->sourcing)
 +		return 0;
 +	ret = regmap_update_bits(p->regmap, SM_CNTL2, SM_MODE_MASK, SM_MODE_CHG);
++	if (!ret)
++		ret = regmap_update_bits(p->regmap, SM_BSTCNTL1, SM_BST_MASK,
++					 p->saved_bst);
 +	err = i2c_smbus_write_byte_data(p->muic, MUIC_MANUAL_SW, p->saved_sw);
 +	if (!err)
 +		err = i2c_smbus_write_byte_data(p->muic, MUIC_CFG1, p->saved_cfg1);
@@ -566,7 +569,7 @@ index e3384e5..b6a8db8 100644
 +
 +static int gta4xl_source_on(struct gta4xl_power *p)
 +{
-+	unsigned int val;
++	unsigned int val, bst;
 +	int ret, sw, cfg1;
 +
 +	if (p->sourcing)
@@ -590,6 +593,9 @@ index e3384e5..b6a8db8 100644
 +	cfg1 = i2c_smbus_read_byte_data(p->muic, MUIC_CFG1);
 +	if (cfg1 < 0)
 +		return cfg1;
++	ret = regmap_read(p->regmap, SM_BSTCNTL1, &bst);
++	if (ret)
++		return ret;
 +	ret = gta4xl_charge_off(p);
 +	if (ret)
 +		return ret;
@@ -602,6 +608,7 @@ index e3384e5..b6a8db8 100644
 +
 +	p->saved_sw = sw;
 +	p->saved_cfg1 = cfg1;
++	p->saved_bst = bst;
 +	p->sourcing = true;
 +	/* BC1.2 never runs as a host, so route D+/D- to the AP by hand. */
 +	ret = i2c_smbus_write_byte_data(p->muic, MUIC_MANUAL_SW,
@@ -666,7 +673,7 @@ index e3384e5..b6a8db8 100644
  static int gta4xl_policy(struct gta4xl_power *p)
  {
  	unsigned int status;
-@@ -151,6 +286,9 @@ static int gta4xl_policy(struct gta4xl_power *p)
+@@ -151,6 +293,9 @@ static int gta4xl_policy(struct gta4xl_power *p)
  	p->health = temp <= 0 ? POWER_SUPPLY_HEALTH_COLD :
  		(temp >= 500 || charger_temp >= 800) ? POWER_SUPPLY_HEALTH_OVERHEAT :
  		POWER_SUPPLY_HEALTH_GOOD;
@@ -676,7 +683,7 @@ index e3384e5..b6a8db8 100644
  	ret = regmap_read(p->regmap, SM_STATUS1, &status);
  	if (ret)
  		goto stop;
-@@ -177,6 +315,8 @@ static int gta4xl_policy(struct gta4xl_power *p)
+@@ -177,6 +322,8 @@ static int gta4xl_policy(struct gta4xl_power *p)
  	if (!ret)
  		return 0;
  stop:
@@ -685,7 +692,7 @@ index e3384e5..b6a8db8 100644
  	if (gta4xl_charge_off(p))
  		return -EIO;
  	return ret;
-@@ -193,7 +333,7 @@ static int gta4xl_status(struct gta4xl_power *p, int *result)
+@@ -193,7 +340,7 @@ static int gta4xl_status(struct gta4xl_power *p, int *result)
  	ret = regmap_read(p->regmap, SM_STATUS2, &s2);
  	if (ret)
  		return ret;
@@ -694,7 +701,7 @@ index e3384e5..b6a8db8 100644
  		(s2 & BIT(5)) ? POWER_SUPPLY_STATUS_FULL :
  		(s2 & BIT(3)) ? POWER_SUPPLY_STATUS_CHARGING :
  		POWER_SUPPLY_STATUS_NOT_CHARGING;
-@@ -289,7 +429,7 @@ static int gta4xl_usb_get(struct power_supply *psy,
+@@ -289,7 +436,7 @@ static int gta4xl_usb_get(struct power_supply *psy,
  	case POWER_SUPPLY_PROP_ONLINE:
  		ret = regmap_read(p->regmap, SM_STATUS1, &value);
  		if (!ret)
@@ -703,7 +710,7 @@ index e3384e5..b6a8db8 100644
  		break;
  	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
  		ret = regmap_read(p->regmap, SM_VBUSCNTL, &value);
-@@ -371,6 +511,7 @@ static void gta4xl_cleanup(void *data)
+@@ -371,6 +518,7 @@ static void gta4xl_cleanup(void *data)
  	struct gta4xl_power *p = data;
  
  	cancel_delayed_work_sync(&p->work);
