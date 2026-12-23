@@ -75,7 +75,7 @@ jobs:
         run: |
           mkdir out
           docker run --rm --privileged -v "$PWD:/w" -w /w -v /var/tmp fedora:44 sh -c '
-            dnf -y -q install e2fsprogs bsdtar gnupg2 xz kmod >/dev/null &&
+            dnf -y -q install binutils e2fsprogs bsdtar gnupg2 xz kmod >/dev/null &&
             exec bash distro/build-rootfs.sh ${{ matrix.distro }} boot/modules.tar out/gta4xlwifi-${{ matrix.distro }}.img'
       - name: Boot it in a container and start GNOME
         run: |

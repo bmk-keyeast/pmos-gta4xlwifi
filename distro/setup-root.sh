@@ -11,6 +11,14 @@ if [ -f /etc/locale.gen ]; then
 	locale-gen
 fi
 
+# Logins need pam_systemd to get a user session.
+if command -v authselect >/dev/null; then
+	echo "authselect before: $(authselect current 2>&1 | tr '\n' ' ')"
+	grep -c pam_systemd /etc/pam.d/system-auth || true
+	authselect select local --force --nobackup
+	grep pam_systemd /etc/pam.d/system-auth
+fi
+
 id linux >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash linux
 echo 'linux:linux' | chpasswd
 passwd -l root
@@ -34,10 +42,8 @@ systemctl enable gdm NetworkManager bluetooth gta4xl-fbcon
 systemctl disable sshd
 systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target \
 	NetworkManager-wait-online.service
-# This kernel has no netfilter and no audit.
-for u in firewalld auditd audit-rules; do
-	[ ! -f /usr/lib/systemd/system/$u.service ] || systemctl mask $u.service
-done
+# No netfilter in this kernel.
+[ ! -f /usr/lib/systemd/system/firewalld.service ] || systemctl mask firewalld
 systemd-analyze verify --man=no /etc/systemd/system/gta4xl-*.service
 
 # Unique per tablet: made again on first start.

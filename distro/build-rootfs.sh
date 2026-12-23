@@ -77,6 +77,17 @@ arch)
 esac
 
 tar -xf "$modules" -C "$R" --keep-directory-symlink
+# Motion sensor (screen rotation) firmware, published in the LineageOS kernel.
+fw="$R/usr/lib/firmware/sensorhub"
+mkdir -p "$fw"
+for n in shub_bl shub_exynos9611_gta4xl; do
+	curl -fsSL --retry 3 -o /var/tmp/$n.ihex "https://raw.githubusercontent.com/LineageOS/android_kernel_samsung_gta4xl/8d1f7a68b0d0eef5aa6a12479429333e27482673/firmware/sensorhub/$n.fw.ihex"
+	objcopy -I ihex -O binary /var/tmp/$n.ihex "$fw/$n.fw"
+done
+sha256sum -c - <<EOF
+f557ce69d0bc586312b7140aa88c47679d9766fedb4709a3e2ef14742dc456b7  $fw/shub_bl.fw
+fd9048544c65c1e1eade71c30a0be1b518135272cb22574ad6a359641fa5c624  $fw/shub_exynos9611_gta4xl.fw
+EOF
 cp -r "$here/rootfs/." "$R/"
 chmod 755 "$R"/usr/local/bin/gta4xl-*
 install -m 755 "$here/setup-root.sh" "$R/setup-root.sh"

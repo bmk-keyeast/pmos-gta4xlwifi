@@ -58,6 +58,11 @@ in_vm --uid=linux -p PAMName=login -E LIBGL_ALWAYS_SOFTWARE=1 bash -c '
 	ls -la "/run/user/$(id -u)"
 	systemctl --user list-units --no-pager --plain "dbus*" "*.socket"
 	systemctl status --no-pager -n 20 "user@$(id -u)"
+	cat /etc/pam.d/login /etc/pam.d/system-auth
 	echo "--- shell"
 	tail -40 /tmp/shell.log
-	exit 1'
+	exit 1' || {
+	in_vm journalctl -b --no-pager -o short-monotonic -t systemd-logind -t systemd-run -t '(bash)' -t bash -n 40
+	in_vm journalctl -b --no-pager -g 'pam|session|logind' -n 40
+	exit 1
+}
