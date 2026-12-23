@@ -53,3 +53,45 @@ jobs:
           make -C "$K" O="$O" ARCH=arm64 LLVM=1 -j"$(nproc)" Image modules 2>&1 | grep -E 'warning|error|Error|undefined|  LD  |OBJCOPY' | tail -40
           ls -l "$O/arch/arm64/boot/Image"
           grep -E ' (gta4xl_sm5713_source|gta4xl_otg_probe|xhci_plat_probe|exynos9610_usbdrd_phy_set_mode)$' "$O/System.map"
+  test-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm flex bison bc libelf-dev libssl-dev mkbootimg qemu-user-static device-tree-compiler >/dev/null
+          docker pull -q --platform linux/arm64 busybox:1.37.0-musl
+          docker cp "$(docker create --platform linux/arm64 busybox:1.37.0-musl)":/bin/busybox busybox
+          file busybox; sha256sum busybox
+      - name: Check the init script
+        run: |
+          bb="qemu-aarch64-static ./busybox"
+          $bb sh -n otg/test-init
+          for a in cat dd dmesg grep ln ls mkdir mount od reboot setsid sh sleep tr uname watchdog; do
+            $bb --list | grep -qx "$a" || { echo "::error::busybox lacks $a"; exit 1; }
+          done
+          # Volume Up is found after other events, and nothing else matches.
+          ev() { head -c 16 /dev/zero; printf "$1"; }
+          sed -n '/^volup()/,/^}/p' otg/test-init > volup.sh
+          { ev '\x01\0\x72\0\x01\0\0\0'; ev '\x01\0\x73\0\x01\0\0\0'; } | $bb sh -c '. ./volup.sh; volup'
+          ! ev '\x01\0\x73\0\0\0\0\0' | $bb sh -c '. ./volup.sh; volup'
+      - name: Build
+        run: |
+          set -o pipefail
+          sh otg/prepare.sh port
+          sh otg/make-test-image.sh port busybox 2>&1 | grep -vE '^ +[A-Z0-9_]+ +[^ ]|^patching|^Hunk' | tail -60
+      - name: Check the image
+        run: |
+          python3 otg/check-test-image.py port
+          mkdir out
+          cp port/artifacts/boot-upstream-peripherals-nofallback.img out/boot-otgtest-UNTESTED.img
+          cp port/build/kernel-upstream/.config out/kernel.config
+          (cd out && sha256sum boot-otgtest-UNTESTED.img | tee SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gta4xlwifi-otgtest-UNTESTED
+          path: out/
+          if-no-files-found: error

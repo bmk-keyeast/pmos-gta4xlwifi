@@ -1,0 +1,105 @@
+#!/bin/busybox sh
+# PID 1 of the USB host/device test image. Runs from RAM, mounts no storage.
+export PATH=/bin
+/bin/busybox --install -s /bin
+mkdir -p /proc /sys /dev /run /tmp
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mount -t configfs configfs /sys/kernel/config
+
+say() { echo "OTGTEST: $*" >/dev/kmsg; }
+
+# The forced command line shows every debug line; keep the screen readable.
+echo N >/sys/module/printk/parameters/ignore_loglevel
+dmesg -n 7
+
+# A hang ends in a warm reset, which keeps the log in ramoops.
+[ -c /dev/watchdog0 ] && watchdog -T 60 -t 5 /dev/watchdog0
+
+# Read input events from stdin; succeed once Volume Up is pressed.
+volup() {
+	while set -- $(dd bs=24 count=1 2>/dev/null | od -An -v -tx2) && [ $# = 12 ]; do
+		# struct input_event: 16 bytes of time, type, code, value
+		[ "$9 ${10} ${11}" = "0001 0073 0001" ] && return 0
+	done
+	return 1
+}
+
+keys() {
+	for e in /sys/class/input/event*; do
+		[ "$(cat "$e/device/name")" = gpio-keys ] || continue
+		volup <"/dev/input/${e##*/}" || return
+		say 'Volume Up: warm reboot'
+		sleep 1
+		reboot -f
+	done
+}
+
+shell_on() {
+	while :; do
+		[ -c "$1" ] && setsid -c sh -i <"$1" >"$1" 2>&1
+		sleep 1
+	done
+}
+
+# One CDC ACM port: a COM port on Windows, /dev/ttyACM0 on Linux.
+G=/sys/kernel/config/usb_gadget/g1
+gadget() {
+	mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/acm.0
+	echo 0x1d6b >$G/idVendor
+	echo 0x0104 >$G/idProduct
+	echo 0xef >$G/bDeviceClass
+	echo 0x02 >$G/bDeviceSubClass
+	echo 0x01 >$G/bDeviceProtocol
+	echo otgtest >$G/strings/0x409/serialnumber
+	echo gta4xl >$G/strings/0x409/manufacturer
+	echo 'OTG test console' >$G/strings/0x409/product
+	echo 100 >$G/configs/c.1/MaxPower
+	ln -s $G/functions/acm.0 $G/configs/c.1/
+}
+
+# The controller disappears in host mode; bind again when it returns.
+bind_gadget() {
+	set -- $(ls /sys/class/udc)
+	[ $# = 0 ] || [ -n "$(cat $G/UDC)" ] || echo "$1" >$G/UDC
+}
+
+status() {
+	echo "role=$(cat /sys/class/usb_role/*/role 2>/dev/null)" \
+		"udc=$(cat /sys/class/udc/*/state 2>/dev/null)" \
+		"usb=$(cat /sys/bus/usb/devices/*/product 2>/dev/null | tr '\n' ',')" \
+		"disks=$(ls /sys/block | grep '^sd' | tr '\n' ',')"
+}
+
+gadget
+keys &
+shell_on /dev/tty1 &
+shell_on /dev/ttyGS0 &
+sleep 3
+say "$(uname -r) ready. Volume Up reboots."
+if ls /sys/bus/i2c/drivers/gta4xl-sm5713-otg/*-0033 >/dev/null 2>&1; then
+	say 'Type-C driver OK'
+else
+	say 'Type-C driver FAILED to bind: do not test accessories'
+fi
+
+last= tested=
+while :; do
+	bind_gadget
+	now=$(status)
+	[ "$now" = "$last" ] || say "$now"
+	last=$now
+	for d in /sys/block/sd*; do
+		d=${d##*/}
+		[ -b "/dev/$d" ] || { tested=; continue; }
+		[ "$tested" = "$d" ] && continue
+		tested=$d
+		if dd if="/dev/$d" of=/dev/null bs=1M count=8 2>/dev/null; then
+			say "$d: read 8 MiB OK"
+		else
+			say "$d: read FAILED"
+		fi
+	done
+	sleep 1
+done
