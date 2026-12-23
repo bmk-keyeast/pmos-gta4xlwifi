@@ -12,13 +12,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      # The kernel takes minutes; reuse it while only the root image changes.
+      - uses: actions/cache@v4
+        id: kernel
+        with:
+          path: out
+          key: boot-${{ hashFiles('otg/**', 'distro/boot-init', 'distro/build-boot.sh', 'distro/kernel.config', 'distro/install-firmware.sh') }}
       - name: Tools
+        if: steps.kernel.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang lld llvm flex bison bc libelf-dev libssl-dev mkbootimg lz4 qemu-user-static >/dev/null
+          sudo apt-get install -y -qq clang lld llvm flex bison bc libelf-dev libssl-dev lz4 qemu-user-static >/dev/null
           docker pull -q --platform linux/arm64 busybox:1.37.0-musl
           docker cp "$(docker create --platform linux/arm64 busybox:1.37.0-musl)":/bin/busybox busybox
       - name: Check the init script
+        if: steps.kernel.outputs.cache-hit != 'true'
         run: |
           bb="qemu-aarch64-static ./busybox"
           $bb sh -n distro/boot-init
@@ -28,10 +36,12 @@ jobs:
           truncate -s 16M t.img; mkfs.ext4 -q -L gta4xl-linux t.img
           $bb blkid t.img | grep 'LABEL="gta4xl-linux"'
       - name: Build
+        if: steps.kernel.outputs.cache-hit != 'true'
         run: |
           set -o pipefail
           sh distro/build-boot.sh port busybox 2>&1 | grep -vE '^ +[A-Z0-9_]+( \[M\])? +[^ ]|^patching|^Hunk' | tail -60
       - name: Check the image
+        if: steps.kernel.outputs.cache-hit != 'true'
         run: |
           python3 otg/check-test-image.py port distro
           for m in panfrost exynos9610-dpu scsc_platform_mif scsc_mx scsc_wlan scsc_bt cfg80211 bluetooth zram; do

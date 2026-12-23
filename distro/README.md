@@ -1,0 +1,76 @@
+# Fedora / Arch Linux + GNOME (SM-P610)
+
+> **실기에서 부팅해본 적이 없다.** CI에서 확인한 것은 빌드, 이미지 구조,
+> rootfs 안에서 GNOME Shell이 헤드리스로 뜨는지까지다.
+
+메인라인 Linux 7.3과 GNOME(Wayland)이 들어간 이미지다. postmarketOS는 쓰지 않는다.
+[USB 호스트/가젯 전환 패치](../otg/README.md)도 들어 있다.
+
+## 받기
+GitHub Actions의 `distro` 실행 결과에서 받는다(GitHub 로그인 필요, 90일 뒤 삭제).
+| 이름 | 내용 |
+|---|---|
+| `gta4xlwifi-linux-boot-UNTESTED` | `boot.img`(Fedora/Arch 공용), 모듈, `install-firmware.sh` |
+| `gta4xlwifi-fedora-rootfs-UNTESTED` | Fedora 44 rootfs |
+| `gta4xlwifi-arch-rootfs-UNTESTED` | Arch Linux ARM rootfs |
+
+boot와 rootfs는 **같은 실행**에서 받은 것끼리 쓴다. 커널 모듈이 짝이 맞아야 한다.
+rootfs는 7-Zip으로 `.img.xz`를 풀어서 `.img`로 쓴다.
+
+## 무엇이 되나
+같은 커널 패치로 다른 사람이 실기에서 확인했다고 적은 내용이다. 이 이미지로 확인한 것이 아니다.
+| 기능 | SM-P615 (arhammahajan, Fedora 44 + GNOME 50) | SM-P610 |
+|---|---|---|
+| KMS, Panfrost GPU | 됨 | 됨 (Fabio-San, XFCE/Xorg) |
+| Wayland | 됨 (GNOME) | 됨 (Fabio-San 저장소 이슈 1, KDE). GNOME은 보고 없음 |
+| 터치, 배터리, 충전 | 됨 | 됨 |
+| Wi-Fi | 됨 (WPA3 포함) | 됨 |
+| 블루투스 | 됨 | 보고 없음 |
+| 내장 스피커, 마이크 | 안 됨 | 이 이미지에서는 안 됨 (드라이버 소스가 공개돼 있지 않음) |
+| 카메라, 동영상 하드웨어 디코딩 | 일반 앱에서는 안 됨 | 안 됨 |
+| 절전 | 대기(s2idle)만 됨 | 미확인이라 꺼둠. 화면도 자동으로 꺼지지 않는다 |
+
+소리는 블루투스나 USB 오디오를 쓴다.
+
+## 설치
+### 0. 백업
+recovery에서 `adb pull /dev/block/by-name/boot boot-backup.img`
+
+### 1-A. microSD에 설치 (추천)
+내장 저장소의 안드로이드 데이터가 그대로 남는다. 8 GB 이상 카드의 **내용은 전부 지워진다.**
+balenaEtcher나 Rufus로 rootfs `.img`를 카드 전체에 굽는다.
+
+### 1-B. 내장 저장소에 설치
+**안드로이드 userdata(앱, 사진, 설정)가 전부 지워진다.** fastbootd에서:
+```sh
+fastboot flash userdata gta4xlwifi-fedora.img
+```
+
+### 2. Wi-Fi 펌웨어 복사
+삼성 펌웨어는 재배포하지 않으려고 이미지에 넣지 않았다. 태블릿에 있는 LineageOS의
+vendor 파티션에서 복사한다. SD 카드를 꽂은 채 LineageOS recovery에서 ADB를 켜고:
+```sh
+adb push install-firmware.sh /tmp/
+adb shell sh /tmp/install-firmware.sh
+```
+`Firmware installed`가 나와야 한다. 건너뛰어도 부팅은 되고 Wi-Fi와 블루투스만 안 된다.
+펌웨어와 기기 주소(EFS)는 읽기만 한다.
+
+### 3. boot 플래시
+```sh
+fastboot flash boot boot.img
+fastboot reboot
+```
+SD 카드와 내장 저장소 양쪽에 있으면 SD 카드가 먼저 부팅된다.
+
+## 첫 부팅
+- `linux` 사용자로 자동 로그인된다. 비밀번호는 `linux`이고 공개된 값이니 바로 `passwd`로 바꾼다.
+- SSH는 꺼져 있다. 켜려면 비밀번호를 바꾼 뒤 `sudo systemctl enable --now sshd`.
+- 한글 입력은 ibus-hangul, 화면 키보드는 켜져 있다.
+- PC에 꽂으면 시리얼 포트(COM 포트)로 로그인할 수 있다. 화면이 안 나올 때 쓴다.
+- 루트 파일시스템은 첫 부팅 때 파티션 크기로 늘어난다.
+- rootfs를 못 찾으면 화면과 시리얼 포트에 복구 셸이 뜬다. 볼륨 위를 누르면 재부팅한다.
+
+커널은 패키지로 갱신되지 않는다. 새 커널은 `boot.img`와 모듈을 함께 바꿔야 한다.
+
+되돌리기: `fastboot flash boot boot-backup.img`. 1-B로 설치했다면 안드로이드는 데이터 초기화가 필요하다.

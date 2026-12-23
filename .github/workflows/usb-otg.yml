@@ -62,7 +62,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang lld llvm flex bison bc libelf-dev libssl-dev mkbootimg lz4 qemu-user-static >/dev/null
+          sudo apt-get install -y -qq clang lld llvm flex bison bc libelf-dev libssl-dev lz4 qemu-user-static >/dev/null
           docker pull -q --platform linux/arm64 busybox:1.37.0-musl
           docker cp "$(docker create --platform linux/arm64 busybox:1.37.0-musl)":/bin/busybox busybox
           file busybox; sha256sum busybox

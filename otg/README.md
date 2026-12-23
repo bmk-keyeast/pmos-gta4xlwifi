@@ -28,7 +28,7 @@ RAM에서만 도는 진단용이고 postmarketOS를 부팅하지 않는다.
 - **볼륨 위** 버튼을 누르면 warm 재부팅한다. 로그가 ramoops에 남는다.
 
 직접 만들려면 리눅스에서
-(clang, lld, llvm, flex, bison, bc, libelf, libssl, mkbootimg, 정적 arm64 busybox 필요):
+(clang, lld, llvm, flex, bison, bc, libelf, libssl, lz4, 정적 arm64 busybox 필요):
 ```sh
 sh otg/prepare.sh port
 sh otg/make-test-image.sh port ./busybox
