@@ -11,14 +11,6 @@ if [ -f /etc/locale.gen ]; then
 	locale-gen
 fi
 
-# Logins need pam_systemd to get a user session.
-if command -v authselect >/dev/null; then
-	echo "authselect before: $(authselect current 2>&1 | tr '\n' ' ')"
-	grep -c pam_systemd /etc/pam.d/system-auth || true
-	authselect select local --force --nobackup
-	grep pam_systemd /etc/pam.d/system-auth
-fi
-
 id linux >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash linux
 echo 'linux:linux' | chpasswd
 passwd -l root

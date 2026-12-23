@@ -21,10 +21,11 @@ mounts() {
 case $distro in
 fedora)
 	mounts
+	# Without weak dependencies, systemd-pam (user sessions) must be named.
 	dnf -y -q --installroot="$R" --use-host-config --releasever=44 \
 		--setopt=install_weak_deps=False --setopt=tsflags=nodocs \
 		--exclude='kernel*' --exclude=linux-firmware install \
-		@core gdm gnome-shell gnome-session-wayland-session gnome-control-center \
+		@core systemd-pam gdm gnome-shell gnome-bluetooth gnome-session-wayland-session gnome-control-center \
 		gnome-keyring nautilus ptyxis gnome-text-editor firefox xdg-user-dirs-gtk \
 		xdg-desktop-portal-gnome mesa-dri-drivers mesa-libGL mesa-libEGL \
 		NetworkManager-wifi wpa_supplicant wireless-regdb bluez pipewire-pulseaudio \
