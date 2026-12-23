@@ -147,10 +147,13 @@ int main(void)
 				chg[SM_INT3] |= SM_OTGFAIL;
 			POLL();
 			CHECK(!boost() || otg.host);
+			if (otg.failed && boost()) {
+				stuck++;	/* the case to recover from */
+				break;
+			}
 		}
 
 		/* A reported fault with the cable still in: off, and stays off. */
-		stuck += otg.failed && boost();
 		fail_percent = 0;
 		if (otg.failed && pd[PD_CC_STATUS] == PD_CC_SINK) {
 			for (int i = 0; i < 5; i++) {
@@ -171,5 +174,5 @@ int main(void)
 		CHECK(boost() && otg.host);
 	}
 	printf("200000 runs passed; %d of them had a fault whose switch-off failed first\n", stuck);
-	return stuck < 100;	/* otherwise the interesting case was not tested */
+	return stuck < 1000;	/* otherwise the interesting case was not tested */
 }
