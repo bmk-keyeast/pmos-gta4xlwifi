@@ -104,6 +104,12 @@ static int gta4xl_charge_off(struct gta4xl_power *p) { return bad() ? -EIO : 0; 
 
 #include "driver.c"
 
+static void plug(bool on)
+{
+	pd[PD_CC_STATUS] = on ? PD_CC_SINK : 0;
+	pd[PD_STATUS1] = on ? PD_ATTACH : PD_DETACH;
+}
+
 #define CHECK(cond) do { if (!(cond)) { \
 	printf("run %d: failed: %s\n", run, #cond); return 1; } } while (0)
 
@@ -117,8 +123,6 @@ int main(void)
 	for (int run = 0; run < 200000; run++) {
 		struct gta4xl_otg otg = { .client = &cp, .power = &cp.dev, .role = &sw };
 
-#define PLUG(on) (pd[PD_CC_STATUS] = (on) ? PD_CC_SINK : 0, \
-		  pd[PD_STATUS1] = (on) ? PD_ATTACH : PD_DETACH)
 #define POLL() gta4xl_otg_work(&otg.work.work)
 		srand(run);
 		memset(chg, 0, sizeof(chg));
@@ -129,7 +133,7 @@ int main(void)
 
 		/* A healthy start uses Samsung's values. */
 		fail_percent = 0;
-		PLUG(1);
+		plug(1);
 		POLL();
 		CHECK(boost() && otg.host && sw.role == USB_ROLE_HOST);
 		CHECK(chg[SM_BSTCNTL1] == 0x76);
@@ -138,7 +142,7 @@ int main(void)
 		fail_percent = 10 + rand() % 60;
 		for (int i = 0; i < 30; i++) {
 			if (rand() % 6 == 0)
-				PLUG(rand() % 2);
+				plug(rand() % 2);
 			if (rand() % 6 == 0)
 				chg[SM_INT3] |= SM_OTGFAIL;
 			POLL();
@@ -156,13 +160,13 @@ int main(void)
 		}
 
 		/* Unplugged: off, everything restored, and usable again. */
-		PLUG(0);
+		plug(0);
 		POLL();
 		POLL();
 		CHECK(!boost() && !otg.host && sw.role == USB_ROLE_DEVICE);
 		CHECK(!power.sourcing && !otg.failed);
 		chg[SM_INT3] = 0;
-		PLUG(1);
+		plug(1);
 		POLL();
 		CHECK(boost() && otg.host);
 	}
