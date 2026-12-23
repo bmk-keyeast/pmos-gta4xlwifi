@@ -51,8 +51,10 @@ on_y = ['GTA4XL_SM5713_OTG', 'USB_XHCI_PLATFORM', 'USB_STORAGE', 'USB_HID', 'BLK
            'USB_CONFIGFS_ACM', 'FB_SIMPLE', 'FRAMEBUFFER_CONSOLE', 'PSTORE_RAM', 'S3C2410_WATCHDOG']
 on_m, off = [], ['DRM', 'SOUND', 'MEDIA_SUPPORT', 'SCSI_UFSHCD']
 if distro:
-    on_y += ['EXT4_FS', 'SCSI_UFS_EXYNOS9610', 'MMC_DW_EXYNOS', 'CGROUPS', 'FANOTIFY', 'AUTOFS_FS']
-    on_m = ['DRM', 'DRM_PANFROST', 'DRM_EXYNOS9610', 'CFG80211', 'BT', 'SND_USB_AUDIO', 'ZRAM']
+    on_y += ['EXT4_FS', 'SCSI_UFS_EXYNOS9610', 'MMC_DW_EXYNOS', 'CGROUPS', 'FANOTIFY', 'AUTOFS_FS',
+             'CGROUP_BPF', 'KCMP', 'HIDRAW']
+    on_m = ['DRM', 'DRM_PANFROST', 'DRM_EXYNOS9610', 'CFG80211', 'BT', 'SND_USB_AUDIO', 'ZRAM',
+            'BT_HIDP', 'UHID', 'USB_RTL8152', 'USB_NET_AX88179_178A', 'USB_NET_CDCETHER']
     off = ['SND_SOC', 'SND_SOC_EXYNOS9610_ABOX']
 for name in on_y:
     assert f'CONFIG_{name}=y' in config, f'{name} is not built in'
