@@ -1,0 +1,26 @@
+Subject: [PATCH] drm/exynos9610: turn the backlight off with the display
+
+Disabling the pipe only disabled the DECON window: the screen went black
+with its backlight still lit. System sleep was dark because the backlight
+class suspends the device. Do the same whenever the display is switched off.
+
+Not tested on hardware.
+
+--- a/drivers/gpu/drm/exynos9610/exynos9610_drm.c
++++ b/drivers/gpu/drm/exynos9610/exynos9610_drm.c
+@@ -329,12 +329,15 @@
+ 	exynos9610_plane_commit(priv, plane_state);
+ 
+ 	drm_crtc_vblank_on(&pipe->crtc);
++	backlight_enable(priv->backlight);
+ }
+ 
+ static void exynos9610_pipe_disable(struct drm_simple_display_pipe *pipe)
+ {
+ 	struct exynos9610_drm *priv = pipe_to_priv(pipe);
+ 
++	/* The panel stays on without a window; only the backlight can go dark. */
++	backlight_disable(priv->backlight);
+ 	drm_crtc_vblank_off(&pipe->crtc);
+ 	decon_update(priv, DECON_DATA_PATH_CONTROL_0, 0, DECON_WIN_EN(0));
+ 	exynos9610_decon_commit(priv);

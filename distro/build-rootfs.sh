@@ -31,7 +31,7 @@ fedora)
 		NetworkManager-wifi wpa_supplicant wireless-regdb bluez pipewire-pulseaudio \
 		wireplumber iio-sensor-proxy zram-generator openssh-server dconf kmod sudo \
 		e2fsprogs glibc-langpack-ko glibc-langpack-en google-noto-sans-cjk-vf-fonts \
-		google-noto-sans-fonts ibus-hangul usbutils
+		google-noto-sans-fonts ibus-hangul usbutils waydroid
 	dnf -y -q --installroot="$R" clean all
 	;;
 arch)
@@ -62,7 +62,7 @@ arch)
 			xdg-user-dirs-gtk xdg-desktop-portal-gnome mesa networkmanager \
 			wpa_supplicant wireless-regdb bluez bluez-utils pipewire-pulse \
 			wireplumber iio-sensor-proxy zram-generator openssh dconf kmod sudo \
-			e2fsprogs noto-fonts noto-fonts-cjk ibus-hangul usbutils
+			e2fsprogs noto-fonts noto-fonts-cjk ibus-hangul usbutils waydroid
 		userdel -r alarm
 		systemctl disable systemd-networkd
 		gpgconf --homedir /etc/pacman.d/gnupg --kill all

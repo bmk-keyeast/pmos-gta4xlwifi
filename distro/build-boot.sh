@@ -11,6 +11,8 @@ KERNEL_COMMIT=8d1f7a68b0d0eef5aa6a12479429333e27482673
 
 sh "$here/../otg/prepare.sh" "$1"
 port=$(cd "$1" && pwd)
+cp "$here/0310-exynos9610-backlight-blank.patch" "$port/patches/upstream/"
+echo 0310-exynos9610-backlight-blank.patch >>"$port/patches/upstream/series"
 sh "$here/../otg/make-test-image.sh" "$port" "$busybox" "$here/boot-init" "$here/kernel.config"
 cp "$port/artifacts/boot-upstream-peripherals-nofallback.img" "$port/boot.img"
 

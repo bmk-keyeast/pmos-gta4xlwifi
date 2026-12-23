@@ -33,6 +33,8 @@ echo "state: $state"
 in_vm systemctl --failed --no-pager --no-legend --plain
 in_vm systemctl is-active NetworkManager systemd-logind dbus gdm || true
 in_vm bash -c '. /etc/os-release; echo "$PRETTY_NAME"; uname -m; localectl status; id linux; cat /etc/fstab; systemd-analyze'
+# Fails if suspend is masked or Waydroid does not start.
+in_vm bash -ec 'systemctl is-enabled suspend.target; waydroid --version'
 in_vm journalctl -b -p err --no-pager -o cat | sort | uniq -c | tail -30
 
 in_vm bash -c 'systemctl --global is-enabled dbus.socket dbus.service pipewire.socket; loginctl --no-legend' || true

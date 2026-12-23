@@ -1,9 +1,9 @@
-# Panel power-off and suspend are untested on SM-P610: keep the screen on.
+# The screen goes off after five minutes; only the Power key suspends.
 [org/gnome/desktop/session]
-idle-delay=uint32 0
+idle-delay=uint32 300
 
 [org/gnome/settings-daemon/plugins/power]
-power-button-action='interactive'
+power-button-action='suspend'
 sleep-inactive-ac-type='nothing'
 sleep-inactive-battery-type='nothing'
 

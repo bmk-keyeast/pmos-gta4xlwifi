@@ -32,9 +32,9 @@ for m in /usr/lib/modules/*; do depmod "${m##*/}"; done
 systemctl set-default graphical.target
 systemctl enable gdm NetworkManager bluetooth gta4xl-fbcon
 systemctl disable sshd
-systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target \
+systemctl mask hibernate.target hybrid-sleep.target suspend-then-hibernate.target \
 	NetworkManager-wait-online.service
-# No netfilter in this kernel.
+# Nothing listens by default, and its rules would block Waydroid's DHCP and DNS.
 [ ! -f /usr/lib/systemd/system/firewalld.service ] || systemctl mask firewalld
 systemd-analyze verify --man=no /etc/systemd/system/gta4xl-*.service
 

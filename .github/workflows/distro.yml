@@ -17,7 +17,7 @@ jobs:
         id: kernel
         with:
           path: out
-          key: boot-${{ hashFiles('otg/**', 'distro/boot-init', 'distro/build-boot.sh', 'distro/import-scsc.py', 'distro/kernel.config', 'distro/install-firmware.sh') }}
+          key: boot-${{ hashFiles('otg/**', 'distro/boot-init', 'distro/build-boot.sh', 'distro/import-scsc.py', 'distro/kernel.config', 'distro/*.patch', 'distro/install-firmware.sh') }}
       - name: Tools
         if: steps.kernel.outputs.cache-hit != 'true'
         run: |
@@ -44,7 +44,7 @@ jobs:
         if: steps.kernel.outputs.cache-hit != 'true'
         run: |
           python3 otg/check-test-image.py port distro
-          for m in panfrost exynos9610-dpu scsc_platform_mif scsc_mx scsc_wlan scsc_bt cfg80211 bluetooth zram; do
+          for m in panfrost exynos9610-dpu scsc_platform_mif scsc_mx scsc_wlan scsc_bt cfg80211 bluetooth zram ip_tables ip6_tables; do
             tar -tf port/modules.tar | grep -E "/$m\.ko" || { [ $m = cfg80211 ] && grep -x CONFIG_CFG80211=y port/build/kernel-upstream/.config; } || { echo "::error::$m missing"; exit 1; }
           done
           mkdir out

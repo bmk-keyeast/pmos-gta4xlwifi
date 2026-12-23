@@ -62,4 +62,13 @@ for name in on_m:
     assert f'CONFIG_{name}=m' in config or f'CONFIG_{name}=y' in config, f'{name} is off'
 for name in off:
     assert not any(l.startswith(f'CONFIG_{name}=') for l in config), f'{name} is on'
+if distro:
+    # Kconfig drops options with unmet dependencies without a word.
+    wanted = {}
+    for line in (here.parent/'distro/kernel.config').read_text().splitlines():
+        if line.startswith('CONFIG_'):
+            wanted[line.split('=', 1)[0]] = line
+    lost = [l for l in wanted.values()
+            if l not in config and not (l.endswith('=m') and l[:-1] + 'y' in config)]
+    assert not lost, f'options that did not take effect: {lost}'
 print(f'{image.name}: {new["size"]} bytes, all checks passed')
