@@ -4,7 +4,7 @@ Disabling the pipe only disabled the DECON window: the screen went black
 with its backlight still lit. System sleep was dark because the backlight
 class suspends the device. Do the same whenever the display is switched off.
 
-Not tested on hardware.
+Tested on an SM-P610: the backlight goes off and comes back.
 
 --- a/drivers/gpu/drm/exynos9610/exynos9610_drm.c
 +++ b/drivers/gpu/drm/exynos9610/exynos9610_drm.c
