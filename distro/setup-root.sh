@@ -30,7 +30,8 @@ dconf update
 
 for m in /usr/lib/modules/*; do depmod "${m##*/}"; done
 systemctl set-default graphical.target
-systemctl enable gdm NetworkManager bluetooth gta4xl-fbcon
+# No RTC driver: without network time, signatures and HTTPS fail on every boot.
+systemctl enable gdm NetworkManager bluetooth gta4xl-fbcon systemd-timesyncd
 systemctl disable sshd
 systemctl mask hibernate.target hybrid-sleep.target suspend-then-hibernate.target \
 	NetworkManager-wait-online.service

@@ -1,8 +1,8 @@
 # Fedora / Arch Linux + GNOME (SM-P610)
 
-> **실기에서 부팅해본 적이 없다.** CI가 확인하는 것은 빌드, boot.img 구조,
-> rootfs를 컨테이너에서 systemd로 부팅해 GNOME Shell이 헤드리스로 뜨는지까지다.
-> 태블릿의 커널, GPU, 화면은 이 시험에 들어가지 않는다.
+> 2026-12-25에 SM-P610 한 대에서 Fedora 이미지(커밋 5f62eeb)를 내장 저장소에 설치해 확인했다. Arch는 실기 미확인이다.
+> CI가 확인하는 것은 빌드, boot.img 구조, rootfs를 컨테이너에서 systemd로 부팅해
+> GNOME Shell이 헤드리스로 뜨는지까지다. 그 뒤 커밋은 아래에 따로 적지 않은 한 실기 미확인이다.
 
 메인라인 Linux 7.3과 GNOME(Wayland)이 들어간 이미지다. postmarketOS는 쓰지 않는다.
 [USB 호스트/가젯 전환 패치](../otg/README.md)도 들어 있다.
@@ -19,7 +19,10 @@ boot와 rootfs는 **같은 실행**에서 받은 것끼리 쓴다. 커널 모듈
 rootfs는 7-Zip으로 `.img.xz`를 풀어서 `.img`로 쓴다.
 
 ## 무엇이 되나
-같은 커널 패치로 다른 사람이 실기에서 확인했다고 적은 내용이다. 이 이미지로 확인한 것이 아니다.
+SM-P610에서 직접 확인한 것: ✅ GNOME(Wayland, Panfrost) 부팅, 터치, Wi-Fi, 충전 표시,
+화면 끄기, 전원 버튼으로 절전하고 깨어나기, Waydroid. 🟡 블루투스는 장치가 잡히는 것까지.
+
+아래 표는 같은 커널 패치로 다른 사람이 실기에서 확인했다고 적은 내용이다.
 | 기능 | SM-P615 (arhammahajan, Fedora 44 + GNOME 50) | SM-P610 |
 |---|---|---|
 | KMS, Panfrost GPU | 됨 | 됨 (Fabio-San, XFCE/Xorg) |
@@ -38,13 +41,18 @@ rootfs는 7-Zip으로 `.img.xz`를 풀어서 `.img`로 쓴다.
 - 5분 동안 쓰지 않으면 화면이 꺼지고 잠긴다. 자동으로 절전에 들어가지는 않는다.
 - 전원 버튼을 누르면 절전에 들어가고, 전원 버튼이나 화면 터치로 깨어난다.
 - **절전 중에는 충전이 멈춘다.** 배터리 온도를 커널이 감시하는데 절전 중에는 그 감시가 서기 때문이다.
-- 원래 드라이버는 화면을 꺼도 백라이트를 켜둬서 `0310-exynos9610-backlight-blank.patch`로 고쳤다. ❌ 실기 미확인.
+- 원래 드라이버는 화면을 꺼도 백라이트를 켜둬서 `0310-exynos9610-backlight-blank.patch`로 고쳤다. ✅ SM-P610에서 확인.
 - 깨어나지 않으면 전원 + 볼륨 아래를 길게 눌러 강제로 재부팅한다.
 
+### 화면 갱신
+원래 드라이버는 프레임마다 화면 전체를 CPU로 복사했다. SM-P610에서 프레임당 약 6 ms가 들고
+창을 끌 때 버벅였다. `0320-exynos9610-page-flip.patch`는 GPU가 그린 버퍼를 그대로 내보내고
+프레임 시작에 맞춰 바꾼다. ❌ 실기 미확인.
+
 ### Waydroid
-커널 옵션과 패키지가 들어 있다. ❌ 실기 미확인. 안드로이드 이미지는 인터넷에서 받아야 한다(1 GB 안팎).
+커널 옵션과 패키지가 들어 있다. ✅ SM-P610에서 안드로이드 부팅, GPU 가속, 인터넷 확인. 안드로이드 이미지는 인터넷에서 받아야 한다(1 GB 안팎).
 ```sh
-sudo waydroid init
+sudo waydroid init -c https://ota.waydro.id/system -v https://ota.waydro.id/vendor
 sudo systemctl enable --now waydroid-container
 waydroid show-full-ui
 ```
