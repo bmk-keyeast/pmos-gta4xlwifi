@@ -5,7 +5,8 @@ about 6 ms per frame on the SM-P610, visible as tearing, and completion was
 reported at the next frame interrupt even if the copy was still running.
 
 Allocate contiguous buffers, point the DMA at them and report completion
-when DECON has latched the new address at a frame start. This also stops
+when DECON has latched the new address at a frame start. The DMA only takes
+it when the window update is requested along with the global one. This stops
 the WARN for an event still pending after hw_done.
 
 The DMA takes 32-bit addresses, so CMA has to be below 4 GiB
@@ -24,7 +25,15 @@ The DMA takes 32-bit addresses, so CMA has to be below 4 GiB
  	  DRM/KMS driver for the Exynos 9610 display subsystem as found in
 --- a/drivers/gpu/drm/exynos9610/exynos9610_drm.h
 +++ b/drivers/gpu/drm/exynos9610/exynos9610_drm.h
-@@ -127,10 +127,6 @@
+@@ -44,6 +44,7 @@
+ 
+ #define DECON_SHADOW_UPDATE_REQ		0x0060
+ #define DECON_SHADOW_UPDATE_GLOBAL	BIT(31)
++#define DECON_SHADOW_UPDATE_WIN(_w)	BIT(_w)
+ 
+ #define DECON_HW_SW_TRIG_CONTROL	0x0070
+ 
+@@ -127,10 +128,6 @@
  	struct gpio_desc *buck_en;
  	struct gpio_desc *panel_reset;
  
@@ -50,7 +59,28 @@ The DMA takes 32-bit addresses, so CMA has to be below 4 GiB
  #include <drm/drm_gem_framebuffer_helper.h>
  #include <drm/drm_modes.h>
  #include <drm/drm_modeset_helper.h>
-@@ -198,10 +199,6 @@
+@@ -113,8 +114,7 @@
+ 	unsigned int i;
+ 
+ 	for (i = 0; i < 2000; i++) {
+-		if (!(decon_readl(priv, DECON_SHADOW_UPDATE_REQ) &
+-		      DECON_SHADOW_UPDATE_GLOBAL))
++		if (!decon_readl(priv, DECON_SHADOW_UPDATE_REQ))
+ 			return 0;
+ 		usleep_range(50, 100);
+ 	}
+@@ -125,7 +125,9 @@
+ 
+ static void exynos9610_decon_commit(struct exynos9610_drm *priv)
+ {
+-	decon_writel(priv, DECON_SHADOW_UPDATE_REQ, DECON_SHADOW_UPDATE_GLOBAL);
++	/* The window bit is what makes its DMA take a new buffer address. */
++	decon_writel(priv, DECON_SHADOW_UPDATE_REQ,
++		     DECON_SHADOW_UPDATE_GLOBAL | DECON_SHADOW_UPDATE_WIN(0));
+ 	exynos9610_wait_shadow_done(priv);
+ }
+ 
+@@ -198,10 +200,6 @@
  				    struct drm_plane_state *state)
  {
  	struct drm_framebuffer *fb = state->fb;
@@ -61,7 +91,7 @@ The DMA takes 32-bit addresses, so CMA has to be below 4 GiB
  
  	if (!fb) {
  		/* Blank the window; DSIM keeps its timing. */
-@@ -210,20 +207,8 @@
+@@ -210,20 +208,8 @@
  		return;
  	}
  
@@ -84,7 +114,7 @@ The DMA takes 32-bit addresses, so CMA has to be below 4 GiB
  
  	decon_update(priv, DECON_DATA_PATH_CONTROL_0, DECON_WIN_EN(0),
  		     DECON_WIN_EN(0));
-@@ -332,6 +317,17 @@
+@@ -332,6 +318,17 @@
  	backlight_enable(priv->backlight);
  }
  
@@ -102,7 +132,7 @@ The DMA takes 32-bit addresses, so CMA has to be below 4 GiB
  static void exynos9610_pipe_disable(struct drm_simple_display_pipe *pipe)
  {
  	struct exynos9610_drm *priv = pipe_to_priv(pipe);
-@@ -341,15 +337,22 @@
+@@ -341,15 +338,22 @@
  	drm_crtc_vblank_off(&pipe->crtc);
  	decon_update(priv, DECON_DATA_PATH_CONTROL_0, 0, DECON_WIN_EN(0));
  	exynos9610_decon_commit(priv);
@@ -126,7 +156,7 @@ The DMA takes 32-bit addresses, so CMA has to be below 4 GiB
  }
  
  static int exynos9610_pipe_enable_vblank(struct drm_simple_display_pipe *pipe)
-@@ -429,19 +432,8 @@
+@@ -429,19 +433,8 @@
  
  	spin_unlock(&priv->irq_lock);
  
@@ -148,7 +178,7 @@ The DMA takes 32-bit addresses, so CMA has to be below 4 GiB
  
  	return IRQ_HANDLED;
  }
-@@ -483,10 +475,10 @@
+@@ -483,10 +476,10 @@
  	.atomic_commit = drm_atomic_helper_commit,
  };
  
@@ -161,7 +191,7 @@ The DMA takes 32-bit addresses, so CMA has to be below 4 GiB
  	.name = "exynos9610-dpu",
  	.desc = "Exynos 9610 DECON/DSIM display controller",
  	.major = 1,
-@@ -578,7 +570,6 @@
+@@ -578,7 +571,6 @@
  	struct exynos9610_drm *priv;
  	struct drm_device *drm;
  	struct resource *res;
@@ -169,7 +199,7 @@ The DMA takes 32-bit addresses, so CMA has to be below 4 GiB
  	int ret;
  
  	priv = devm_drm_dev_alloc(dev, &exynos9610_drm_driver,
-@@ -616,22 +607,6 @@
+@@ -616,22 +608,6 @@
  			return PTR_ERR(priv->dma_com);
  	}
  
