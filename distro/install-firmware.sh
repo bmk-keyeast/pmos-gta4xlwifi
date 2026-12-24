@@ -9,7 +9,8 @@ trap cleanup EXIT
 
 dev=
 for d in /dev/block/mmcblk0 /dev/block/mmcblk0p1 /dev/block/by-name/userdata; do
-	[ -b "$d" ] && blkid "$d" | grep -q 'LABEL="gta4xl-linux"' && dev=$d && break
+	# The recovery has no blkid: read the ext4 label itself.
+	[ -b "$d" ] && [ "$(dd if="$d" bs=1 skip=1144 count=12 2>/dev/null)" = gta4xl-linux ] && dev=$d && break
 done
 [ -n "$dev" ] || { echo 'No gta4xl-linux filesystem found'; exit 1; }
 mount -t ext4 "$dev" $R
